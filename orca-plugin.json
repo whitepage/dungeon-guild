@@ -2,17 +2,37 @@
   "manifestVersion": 2,
   "id": "dungeon-guild",
   "name": "Dungeon Guild for Orca",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Every Orca bot and agent as a pixel RPG hero: while they work, they fight orcs, skeletons and slimes.",
-  "engines": { "orca": ">=1.4.246" },
+  "engines": {
+    "orca": ">=1.4.246"
+  },
   "execution": "trusted-worker",
   "pluginApi": 1,
   "main": "src/worker.ts",
   "contributes": {
     "panels": [
-      { "id": "guild", "title": "Dungeon Guild", "icon": "flag", "entry": "src/panel.html", "ui": "html" }
+      {
+        "id": "guild",
+        "title": "Dungeon Guild",
+        "icon": "flag",
+        "entry": "src/panel.html",
+        "ui": "html"
+      }
     ]
   },
   "capabilities": [],
-  "license": "MIT"
+  "license": "MIT",
+  "cover": {
+    "path": "docs/cover.png",
+    "alt": "Dungeon Guild: Orca agents as pixel RPG heroes fighting orcs, skeletons, slimes and a skeleton king"
+  },
+  "screenshots": [
+    {
+      "path": "docs/screenshot-1.png",
+      "alt": "The Dungeon Guild panel with an alliance of agents fighting an orc boss, next to the hero and monster lineup",
+      "caption": "Agents become heroes; the tool they use picks the monster.",
+      "theme": "dark"
+    }
+  ]
 }
