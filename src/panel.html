@@ -78,6 +78,21 @@
       #detail .open-btn:disabled { opacity: 0.5; cursor: default; }
       #detail .note { color: #a89fb8; margin-left: 8px; }
       .empty { color: #8a809a; padding: 24px 0; text-align: center; }
+      .shop { border: 2px solid #3d3450; background: #1a1522; padding: 6px 8px; margin: 0 0 8px; }
+      .shop h4 { margin: 0 0 6px; font-size: 12px; color: #d8c9a8; display: flex; justify-content: space-between; }
+      .shop h4 small { color: #a89fb8; font-weight: normal; }
+      .shop h4 b { color: #ffd040; }
+      .shop .item { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 6px; align-items: center; padding: 3px 0; border-top: 1px dashed #3d3450; }
+      .shop .item:first-of-type { border-top: 0; }
+      .shop .ic { grid-row: 1 / 3; text-align: center; }
+      .shop .nm { font-weight: 600; }
+      .shop .nm small { color: #8a809a; font-weight: normal; }
+      .shop .fx { grid-column: 2; color: #a89fb8; font-size: 11px; }
+      .shop .buy {
+        grid-column: 3; grid-row: 1 / 3; font: inherit; min-width: 56px; color: #1a1420; background: #ffd040; border: 2px solid #a8803a; padding: 2px 8px; cursor: pointer;
+        box-shadow: inset -2px -2px 0 #c8a040;
+      }
+      .shop .buy:disabled { background: #3a3346; color: #8a809a; border-color: #4a3f5e; box-shadow: none; cursor: default; }
     </style>
   </head>
   <body>

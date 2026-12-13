@@ -57,15 +57,56 @@ let statsDirty = false
 const statOf = (id) => (stats[id] ??= { xp: 0, kills: 0, gold: 0 })
 const levelOf = (xp) => 1 + Math.floor(Math.sqrt(xp / 6))
 const xpFor = (lvl) => 6 * (lvl - 1) ** 2
-setInterval(() => {
-  if (!statsDirty) return
+function saveStats() {
   statsDirty = false
   try {
     localStorage.setItem(STATS_KEY, JSON.stringify(stats))
   } catch {
     // kept for this session only
   }
-}, 5000)
+}
+setInterval(() => statsDirty && saveStats(), 5000)
+
+// ---- shop: each hero spends its own gold on upgrades ------------------------------------------
+const GEAR = [
+  { id: 'weapon', icon: '⚔', ko: '무기 강화', max: 5, base: 15, desc: (l) => `공격력 +${l}` },
+  { id: 'boots', icon: '👢', ko: '신속의 장화', max: 3, base: 25, desc: (l) => `공격 속도 +${l * 15}%` },
+  { id: 'charm', icon: '🍀', ko: '행운의 부적', max: 4, base: 20, desc: (l) => `치명타 확률 +${l * 6}%` },
+  { id: 'pouch', icon: '💰', ko: '황금 주머니', max: 3, base: 30, desc: (l) => `처치당 골드 +${l}` }
+]
+const WEAPON_GLOW = ['#ffffff', '#6ad0ff', '#7aff8a', '#ffd040', '#ff6aff']
+const BOOT_COLORS = [null, '#8a6a3a', '#c8a040', '#ffd040']
+const gearOf = (id) => (statOf(id).gear ??= {})
+const gearLv = (id, k) => (id ? gearOf(id)[k] ?? 0 : 0)
+const priceOf = (item, lvl) => Math.round(item.base * 1.8 ** lvl)
+/** Attack rhythm in frames: boots shave 15% off per level. */
+const speedOf = (id, cls) => Math.max(5, Math.round(cls.speed * (1 - 0.15 * gearLv(id, 'boots'))))
+/** Applies a hero's weapon and charm to one hit. */
+function boost(id, dmg, crit) {
+  if (!id) return { dmg, crit }
+  if (!crit && Math.random() < 0.06 * gearLv(id, 'charm')) {
+    crit = true
+    dmg *= 2
+  }
+  return { dmg: dmg + gearLv(id, 'weapon'), crit }
+}
+function buy(id, key) {
+  const item = GEAR.find((g) => g.id === key)
+  const st = statOf(id)
+  const lvl = gearLv(id, key)
+  if (!item || lvl >= item.max) return false
+  const price = priceOf(item, lvl)
+  if (st.gold < price) return false
+  st.gold -= price
+  gearOf(id)[key] = lvl + 1
+  saveStats()
+  const sim = sims.get(id)
+  if (sim) {
+    sim.nums.push({ text: 'UP!', x: HERO_X + 3, y: 36, life: 18, color: '#6ad0ff' })
+    burst(sim, HERO_X + 8, 50, ['#6ad0ff', '#ffd040', '#ffffff'], 12, { up: 1.5 })
+  }
+  return true
+}
 
 /** Handoff links outlive the prompt that carried them: remembered for a day after last seen. */
 const LINKS_KEY = 'dungeon-guild.links'
@@ -247,6 +288,8 @@ function ambience(g, theme, night, t, w = W) {
 function drawHero(g, hero, x, y, pose, { flash = null, weapon = 'rest', flip = false } = {}) {
   const cls = classOf(hero)
   const pal = { ...cls.pal, S: skinOf(hero) }
+  const boots = gearLv(hero.id, 'boots')
+  if (BOOT_COLORS[boots]) pal.F = BOOT_COLORS[boots]
   const rows = { stand: HERO_STAND, step: HERO_STEP, sit: HERO_SIT, cheer: HERO_CHEER }[pose] ?? HERO_STAND
   const top = pose === 'sit' ? y + 2 : y
   if (pose !== 'sit' && pose !== 'cheer') drawWeapon(g, cls.id, x, top, weapon, flip, 'back')
@@ -258,6 +301,21 @@ function drawHero(g, hero, x, y, pose, { flash = null, weapon = 'rest', flip = f
   }
   if (hero.kind === 'bot') blit(g, art('crown', CROWN, CROWN_PAL), x + 5, top - 2)
   if (pose !== 'sit' && pose !== 'cheer') drawWeapon(g, cls.id, x, top, weapon, flip, 'front')
+  if (!flash) drawGear(g, hero, x, top, flip)
+}
+
+/** Bought gear shows on the hero: a glint on the weapon, a charm and a gold pouch. */
+function drawGear(g, hero, x, y, flip) {
+  const X = (dx) => (flip ? x + 15 - dx : x + dx)
+  const w = gearLv(hero.id, 'weapon')
+  if (w > 0 && (tick + hash(hero.id)) % 10 < 6) {
+    const c = WEAPON_GLOW[w - 1]
+    px(g, c, X(14), y + 6, 1, 1)
+    if (w >= 3) px(g, c, X(15), y + 5, 1, 1)
+    if (w >= 5) px(g, c, X(13), y + 5, 1, 1)
+  }
+  if (gearLv(hero.id, 'charm') > 0) px(g, '#7aff8a', X(7), y + 8, 1, 1)
+  if (gearLv(hero.id, 'pouch') > 0) px(g, '#ffd040', X(10), y + 11, 1, 1)
 }
 
 /** Weapons are a few strokes from the hand at (12, 9) of the sprite. */
@@ -401,7 +459,7 @@ const sims = new Map()
 function simOf(hero) {
   let s = sims.get(hero.id)
   if (!s) {
-    s = { mon: null, spawnIn: rand(2, 10), t: rand(0, 10), heroDX: 0, proj: [], fx: [], nums: [], lvlUp: 0, heroHit: 0, state: hero.state, doneAt: 0 }
+    s = { id: hero.id, mon: null, spawnIn: rand(2, 10), t: rand(0, 10), heroDX: 0, proj: [], fx: [], nums: [], lvlUp: 0, heroHit: 0, state: hero.state, doneAt: 0 }
     sims.set(hero.id, s)
   }
   return s
@@ -444,6 +502,7 @@ function burst(sim, x, y, colors, n, { up = 1, speed = 1 } = {}) {
 function hit(sim, hero, dmg, crit) {
   const mon = sim.mon
   if (!mon || mon.state !== 'fight') return
+  ;({ dmg, crit } = boost(sim.id, dmg, crit))
   mon.hp -= dmg
   mon.flash = 2
   mon.kx = 3
@@ -485,7 +544,7 @@ function stepBattle(sim, hero) {
       burst(sim, mon.x + 7, 52, ['#cfc8d8', '#9a94a8', '#ffffff'], 10, { speed: 0.8 })
       const st = statOf(hero.id)
       const before = levelOf(st.xp)
-      const gold = rand(1, 3) + Math.floor(before / 2)
+      const gold = rand(1, 3) + Math.floor(before / 2) + gearLv(hero.id, 'pouch')
       st.kills++
       st.xp += mon.max
       st.gold += gold
@@ -503,7 +562,7 @@ function stepBattle(sim, hero) {
   }
   // fight: the hero's attack rhythm
   sim.t++
-  const cycle = cls.speed
+  const cycle = speedOf(hero.id, cls)
   const phase = sim.t % cycle
   if (!cls.ranged) {
     sim.heroDX = phase === 0 || phase === 1 ? 10 : phase === 2 ? 6 : phase === 3 ? 2 : phase >= cycle - 3 ? -2 : 0
@@ -742,9 +801,10 @@ function bossFor(members) {
   return Object.entries(votes).sort((a, b) => b[1] - a[1])[0][0]
 }
 
-function raidHit(r, dmg, crit, x) {
+function raidHit(r, dmg, crit, x, id) {
   const boss = r.boss
   if (!boss || boss.state !== 'fight') return
+  ;({ dmg, crit } = boost(id, dmg, crit))
   boss.hp -= dmg
   boss.flash = 2
   boss.kx = 2
@@ -790,7 +850,7 @@ function stepRaid(r, members, commanders) {
         members.forEach((h, i) => {
           const st = statOf(h.id)
           const before = levelOf(st.xp)
-          const gold = rand(2, 4) + Math.floor(before / 2)
+          const gold = rand(2, 4) + Math.floor(before / 2) + gearLv(h.id, 'pouch')
           st.kills++
           st.xp += share
           st.gold += gold
@@ -810,15 +870,16 @@ function stepRaid(r, members, commanders) {
         const cls = classOf(h)
         const { x, y } = raidSpot(i, commanders)
         m.t++
-        const phase = m.t % cls.speed
-        m.dx = !cls.ranged ? (phase < 2 ? 4 : phase >= cls.speed - 2 ? -1 : 0) : phase >= cls.speed - 3 ? -1 : 0
+        const spd = speedOf(h.id, cls)
+        const phase = m.t % spd
+        m.dx = !cls.ranged ? (phase < 2 ? 4 : phase >= spd - 2 ? -1 : 0) : phase >= spd - 3 ? -1 : 0
         if (phase === 0) {
           if (cls.ranged === 'holy') r.fx.push({ pillar: true, x: boss.x + 10 + rand(-4, 4), life: 8, top: RAID_TOP })
-          else r.proj.push({ kind: cls.ranged || 'slash', x: x + 15, y: y + (cls.ranged === 'fire' ? 0 : 9), vx: cls.ranged === 'fire' ? 3.5 : cls.ranged === 'arrow' ? 5 : 4 })
+          else r.proj.push({ from: h.id, kind: cls.ranged || 'slash', x: x + 15, y: y + (cls.ranged === 'fire' ? 0 : 9), vx: cls.ranged === 'fire' ? 3.5 : cls.ranged === 'arrow' ? 5 : 4 })
         }
         if (cls.ranged === 'holy' && phase === 4) {
           const crit = Math.random() < 0.15
-          raidHit(r, rand(1, 2) * (crit ? 2 : 1), crit)
+          raidHit(r, rand(1, 2) * (crit ? 2 : 1), crit, undefined, h.id)
         }
         if ((h.familiars ?? []).length && m.t % 20 === 7) r.proj.push({ kind: 'spark', x: x + 2, y: y - 4, vx: 4, color: FAMILIAR_COLORS[m.t % FAMILIAR_COLORS.length] })
       })
@@ -855,7 +916,7 @@ function stepRaid(r, members, commanders) {
     if (r.boss && r.boss.state === 'fight' && p.x >= r.boss.x + 8) {
       p.done = true
       const crit = p.kind !== 'spark' && Math.random() < 0.15
-      raidHit(r, p.kind === 'spark' ? 1 : rand(1, 2) * (crit ? 2 : 1), crit, p.x)
+      raidHit(r, p.kind === 'spark' ? 1 : rand(1, 2) * (crit ? 2 : 1), crit, p.x, p.kind === 'spark' ? undefined : p.from)
       if (p.kind === 'fire') burst(r, p.x, p.y, ['#ff6a2a', '#ffd040'], 6)
     } else if (p.x > w) p.done = true
   }
@@ -1213,7 +1274,21 @@ function renderDetail() {
   detail.className = 'open'
   detail.innerHTML = `<h3><span>${hero.kind === 'bot' ? '♛ ' : ''}${esc(hero.name)}</span><button title="닫기">✕</button></h3><dl>${rows
     .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`)
-    .join('')}</dl><button class="open-btn" ${hero.paneKey ? '' : 'disabled'}>Orca에서 열기</button><span class="note"></span>`
+    .join('')}</dl><div class="shop"><h4>🛒 상점 <small>보유 <b>${st.gold}G</b></small></h4>${GEAR.map((item) => {
+    const lvl = gearLv(hero.id, item.id)
+    const max = lvl >= item.max
+    const price = priceOf(item, lvl)
+    return `<div class="item"><span class="ic">${item.icon}</span><span class="nm">${item.ko} <small>${lvl}/${item.max}</small></span><span class="fx">${lvl ? item.desc(lvl) : '없음'}${max ? '' : ` → ${item.desc(lvl + 1)}`}</span><button class="buy" data-k="${item.id}" ${max || st.gold < price ? 'disabled' : ''}>${max ? 'MAX' : `${price}G`}</button></div>`
+  }).join('')}</div><button class="open-btn" ${hero.paneKey ? '' : 'disabled'}>Orca에서 열기</button><span class="note"></span>`
+  for (const b of detail.querySelectorAll('.buy')) {
+    b.addEventListener('click', (e) => {
+      e.stopPropagation()
+      if (buy(hero.id, b.dataset.k)) {
+        if (snapshot) apply(snapshot)
+        else renderDetail()
+      }
+    })
+  }
   detail.querySelector('h3 button').addEventListener('click', () => select(hero.id))
   const btn = detail.querySelector('.open-btn')
   const note = detail.querySelector('.note')
@@ -1297,6 +1372,7 @@ function demo() {
 
 if (new URLSearchParams(location.search).has('demo') || typeof orca === 'undefined') {
   const snap = demo()
+  for (const p of snap.parties) for (const h of p.heroes) if (statOf(h.id).gold < 40) statOf(h.id).gold = 120
   apply(snap)
   // mark one as just finished so its victory shows
   const s = sims.get('demo:Done task')
