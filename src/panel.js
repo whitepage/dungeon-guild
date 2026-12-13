@@ -88,6 +88,20 @@ const gearLv = (id, k) => (id ? gearOf(id)[k] ?? 0 : 0)
 const priceOf = (item, lvl) => Math.round(item.base * 1.8 ** lvl)
 /** Attack rhythm in frames: boots shave 15% off per level. */
 const speedOf = (id, cls) => Math.max(5, Math.round(cls.speed * (1 - 0.15 * gearLv(id, 'boots'))))
+/** Melee rhythm: run up to the target, strike on arrival, hold a beat, walk back.
+ *  Returns the hero's offset this frame, whether this is the striking frame, and the pose. */
+function meleeStep(phase, cycle, dist) {
+  const out = Math.max(2, Math.round(cycle * 0.3))
+  const hold = 2
+  const back = Math.max(1, cycle - out - hold)
+  let dx
+  if (phase < out) dx = (dist * (phase + 1)) / out
+  else if (phase < out + hold) dx = dist
+  else dx = dist * (1 - (phase - out - hold + 1) / back)
+  const moving = phase < out - 1 || phase >= out + hold
+  const swing = phase === out - 1 || phase === out ? 'strike' : phase < out - 1 ? 'up' : 'rest'
+  return { dx: Math.round(Math.max(0, dx)), strike: phase === out - 1, swing, moving }
+}
 /** Applies a hero's weapon and charm to one hit. */
 function boost(id, dmg, crit) {
   if (!id) return { dmg, crit }
@@ -581,6 +595,10 @@ function stepBattle(sim, hero) {
   const mon = sim.mon
   if (mon.flash > 0) mon.flash--
   if (mon.kx > 0) mon.kx--
+  if (mon.state !== 'fight') {
+    sim.heroDX = Math.max(0, sim.heroDX - 6)
+    sim.swing = 'rest'
+  }
   if (mon.state === 'enter') {
     mon.x -= Math.max(1.5, (mon.x - 74) / 14)
     if (mon.x <= 74) {
@@ -616,8 +634,12 @@ function stepBattle(sim, hero) {
   const cycle = speedOf(hero.id, cls)
   const phase = sim.t % cycle
   if (!cls.ranged) {
-    sim.heroDX = phase === 0 || phase === 1 ? 10 : phase === 2 ? 6 : phase === 3 ? 2 : phase >= cycle - 3 ? -2 : 0
-    if (phase === 1) {
+    // run up to the monster, hit, and come back
+    const m = meleeStep(phase, cycle, Math.max(0, Math.round(mon.x - 12 - HERO_X)))
+    sim.heroDX = m.dx
+    sim.swing = m.swing
+    sim.moving = m.moving
+    if (m.strike) {
       const crit = Math.random() < 0.12
       hit(sim, hero, rand(1, 2) * (crit ? 2 : 1), crit)
       if (cls.id === 'rogue' && Math.random() < 0.4) setTimeout(() => hit(sim, hero, 1, false), 120)
@@ -754,9 +776,11 @@ function drawScene(card) {
       const mx = sim.mon.x + (sim.mon.kx > 0 ? 2 : 0) - (sim.mon.lunge > 2 ? 6 : 0)
       drawMonster(g, sim.mon, mx, heroY)
     }
-    const phase = sim.t % cls.speed
-    const swing = !sim.mon || sim.mon.state !== 'fight' ? 'rest' : cls.ranged ? (phase >= cls.speed - 4 ? 'up' : phase < 2 ? 'strike' : 'rest') : phase < 3 ? 'strike' : phase >= cls.speed - 3 ? 'up' : 'rest'
-    const walking = !sim.mon || sim.mon.state === 'enter'
+    const cycle = speedOf(hero.id, cls)
+    const phase = sim.t % cycle
+    const fighting = sim.mon && sim.mon.state === 'fight'
+    const swing = !fighting ? 'rest' : cls.ranged ? (phase >= cycle - 4 ? 'up' : phase < 2 ? 'strike' : 'rest') : sim.swing ?? 'rest'
+    const walking = !sim.mon || sim.mon.state === 'enter' || (fighting && !cls.ranged && sim.moving)
     const pose = walking && tick % 6 < 3 ? 'step' : 'stand'
     drawHero(g, hero, HERO_X + sim.heroDX - (sim.heroHit > 0 ? 2 : 0), heroY + (tick % 12 < 6 && !walking ? 0 : 0), pose, {
       weapon: swing,
@@ -889,7 +913,10 @@ function stepRaid(r, members, commanders) {
       hp += lvls
       r.boss = { type, hp, max: hp, x: w + 4, state: 'enter', t: 0, flash: 0, kx: 0, lunge: 0, atkIn: rand(24, 36) }
     }
-    for (const m of r.members.values()) m.dx = 0
+    for (const m of r.members.values()) {
+      m.dx = 0
+      m.swing = 'rest'
+    }
   } else {
     if (boss.flash > 0) boss.flash--
     if (boss.kx > 0) boss.kx--
@@ -929,10 +956,21 @@ function stepRaid(r, members, commanders) {
         m.t++
         const spd = speedOf(h.id, cls)
         const phase = m.t % spd
-        m.dx = !cls.ranged ? (phase < 2 ? 4 : phase >= spd - 2 ? -1 : 0) : phase >= spd - 3 ? -1 : 0
-        if (phase === 0) {
+        if (!cls.ranged) {
+          // melee heroes charge the boss and strike in person
+          const ms = meleeStep(phase, spd, Math.max(0, Math.round(boss.x - x - 8)))
+          m.dx = ms.dx
+          m.swing = ms.swing
+          m.moving = ms.moving
+          if (ms.strike) {
+            const crit = Math.random() < 0.12
+            raidHit(r, rand(1, 2) * (crit ? 2 : 1), crit, x + ms.dx + 16, h.id)
+            if (cls.id === 'rogue' && Math.random() < 0.4) setTimeout(() => raidHit(r, 1, false, x + ms.dx + 16, h.id), 120)
+          }
+        } else m.dx = phase >= spd - 3 ? -1 : 0
+        if (phase === 0 && cls.ranged) {
           if (cls.ranged === 'holy') r.fx.push({ pillar: true, x: boss.x + 10 + rand(-4, 4), life: 8, top: RAID_TOP, tier: gearLv(h.id, 'weapon') })
-          else r.proj.push({ from: h.id, tier: gearLv(h.id, 'weapon'), kind: cls.ranged || 'slash', x: x + 15, y: y + (cls.ranged === 'fire' ? 0 : 9), vx: cls.ranged === 'fire' ? 3.5 : cls.ranged === 'arrow' ? 5 : 4 })
+          else r.proj.push({ from: h.id, tier: gearLv(h.id, 'weapon'), kind: cls.ranged, x: x + 15, y: y + (cls.ranged === 'fire' ? 0 : 9), vx: cls.ranged === 'fire' ? 3.5 : cls.ranged === 'arrow' ? 5 : 4 })
         }
         if (cls.ranged === 'holy' && phase === 4) {
           const crit = Math.random() < 0.15
@@ -1053,9 +1091,12 @@ function drawRaid(card) {
     const m = r.members.get(h.id) ?? { dx: 0, hit: 0, t: 0 }
     const { x, y } = raidSpot(i, commanders)
     const cls = classOf(h)
-    const phase = m.t % cls.speed
-    const swing = r.victory ? 'up' : !boss || boss.state !== 'fight' ? 'rest' : phase < 2 ? 'strike' : phase >= cls.speed - 3 ? 'up' : 'rest'
-    const pose = r.victory ? (tick % 8 < 4 ? 'cheer' : 'stand') : !boss || boss.state === 'enter' ? (tick % 6 < 3 ? 'step' : 'stand') : 'stand'
+    const spd = speedOf(h.id, cls)
+    const phase = m.t % spd
+    const fighting = boss && boss.state === 'fight'
+    const swing = r.victory ? 'up' : !fighting ? 'rest' : !cls.ranged ? m.swing ?? 'rest' : phase < 2 ? 'strike' : phase >= spd - 3 ? 'up' : 'rest'
+    const running = !boss || boss.state === 'enter' || (fighting && !cls.ranged && m.moving)
+    const pose = r.victory ? (tick % 8 < 4 ? 'cheer' : 'stand') : running ? (tick % 6 < 3 ? 'step' : 'stand') : 'stand'
     const jump = r.victory ? Math.max(0, Math.round(Math.sin((tick + i * 2) / 2) * 3)) : 0
     drawHero(g, h, x + m.dx - (m.hit > 0 ? 2 : 0), y - jump, pose, { weapon: swing, flash: m.hit > 1 ? '#ff8080' : null })
     if (selected === h.id) px(g, '#ffd76a', x + 3, y + 17, 10, 1)
