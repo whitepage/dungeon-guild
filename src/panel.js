@@ -1,0 +1,1306 @@
+// Dungeon Guild: every Orca bot and agent as a pixel RPG hero. The worker answers
+// 'guild.snapshot' from `orca worktree ps`; this frame polls it and runs one little battle
+// per hero, drawn at 120x68 and scaled up with crisp pixels.
+import {
+  art, blit, px, text, CLASSES, SKINS, HERO_STAND, HERO_STEP, HERO_SIT, HERO_CHEER,
+  MONSTERS, BAT_UP, KING, CHEST_SHUT, CHEST_OPEN, CHEST_PAL, TENT, TENT_PAL, CROWN, CROWN_PAL
+} from './sprites.js'
+
+const W = 120
+const H = 68
+const FPS = 12
+const POLL_MS = 3000
+/** How long a hero that just finished celebrates before walking to camp. */
+const VICTORY_MS = 30000
+const STATS_KEY = 'dungeon-guild.stats'
+const HIDE_KEY = 'dungeon-guild.hideResting'
+const HERO_X = 26
+const FEET = 60
+/** The camera: the scene is laid out on 120x68 but only this window of it shows, so sprites read bigger. */
+const VIEW = { x: 12, y: 14, w: 96, h: 54 }
+/** CSS pixels per dot: fixed, so a wider panel shows a longer scene instead of bigger dots. */
+const DOT = 2
+/** Logical width of a scene that fills this canvas at DOT css px per dot. */
+const fitWidth = (canvas, min) => Math.max(min, Math.round(canvas.clientWidth / DOT) || min)
+
+// ---- helpers --------------------------------------------------------------------------------
+const hash = (s) => {
+  let h = 2166136261
+  for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
+  return h >>> 0
+}
+const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1))
+const base = (p) => String(p).replace(/[/\\]+$/, '').split(/[/\\]/).pop() || p
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+function seeded(seed) {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+const classOf = (hero) => CLASSES[hash(hero.name) % CLASSES.length]
+const skinOf = (hero) => SKINS[hash(`${hero.name}#skin`) % SKINS.length]
+
+// ---- saved progress: xp, kills, gold per hero -------------------------------------------------
+let stats = {}
+try {
+  stats = JSON.parse(localStorage.getItem(STATS_KEY) || '{}') || {}
+} catch {
+  stats = {}
+}
+let statsDirty = false
+const statOf = (id) => (stats[id] ??= { xp: 0, kills: 0, gold: 0 })
+const levelOf = (xp) => 1 + Math.floor(Math.sqrt(xp / 6))
+const xpFor = (lvl) => 6 * (lvl - 1) ** 2
+setInterval(() => {
+  if (!statsDirty) return
+  statsDirty = false
+  try {
+    localStorage.setItem(STATS_KEY, JSON.stringify(stats))
+  } catch {
+    // kept for this session only
+  }
+}, 5000)
+
+/** Handoff links outlive the prompt that carried them: remembered for a day after last seen. */
+const LINKS_KEY = 'dungeon-guild.links'
+const LINK_TTL_MS = 24 * 60 * 60 * 1000
+let knownLinks = {}
+try {
+  knownLinks = JSON.parse(localStorage.getItem(LINKS_KEY) || '{}') || {}
+} catch {
+  knownLinks = {}
+}
+function rememberLinks(links) {
+  const now = Date.now()
+  for (const l of links ?? []) {
+    const key = [l.from, l.to].sort().join('|')
+    const kind = l.kind === 'handoff' || knownLinks[key]?.kind === 'handoff' ? 'handoff' : 'message'
+    knownLinks[key] = { from: l.from, to: l.to, kind, seen: now }
+  }
+  for (const [k, l] of Object.entries(knownLinks)) if (now - l.seen > LINK_TTL_MS) delete knownLinks[k]
+  try {
+    localStorage.setItem(LINKS_KEY, JSON.stringify(knownLinks))
+  } catch {}
+  return Object.values(knownLinks)
+}
+let links = []
+
+let hideResting = false
+try {
+  hideResting = localStorage.getItem(HIDE_KEY) === 'true'
+} catch {}
+
+// ---- backgrounds ----------------------------------------------------------------------------
+const THEMES = [
+  { id: 'forest', ko: '숲', sky: ['#8fd0f4', '#a8dcf6', '#c4e8f8'], far: '#7ab87a', near: '#4f8f4a', ground: '#6cbf4a', ground2: '#5aa83e', path: '#c9a46a', path2: '#b08a52' },
+  { id: 'dungeon', ko: '던전', wall: '#3b3548', wall2: '#2e2a3a', mortar: '#25212e', ground: '#4a4458', ground2: '#3d3849', path: '#55506a', path2: '#45405a' },
+  { id: 'cave', ko: '동굴', wall: '#2a1f3d', wall2: '#22182f', mortar: '#1a1226', ground: '#3d2f52', ground2: '#33274a', path: '#47395e', path2: '#3a2e50' },
+  { id: 'desert', ko: '사막', sky: ['#f6c46a', '#f8d68a', '#fae6ae'], far: '#e8b868', near: '#d8a050', ground: '#e8c27a', ground2: '#dab26a', path: '#d4a860', path2: '#c49850' },
+  { id: 'snow', ko: '설원', sky: ['#9cc0e4', '#b4d2ee', '#cce2f6'], far: '#e6eef8', near: '#c8d8ec', ground: '#eef4fa', ground2: '#dce6f2', path: '#c4d4e8', path2: '#b4c6de' }
+]
+const themeOf = (party) => THEMES[hash(party.name) % THEMES.length]
+
+const bgCache = new Map()
+function background(theme, night, w = W) {
+  const key = `${theme.id}|${night}|${w}`
+  let c = bgCache.get(key)
+  if (c) return c
+  c = document.createElement('canvas')
+  c.width = w
+  c.height = H
+  const g = c.getContext('2d')
+  const r = seeded(hash(key))
+  const indoor = theme.id === 'dungeon' || theme.id === 'cave'
+  if (night && !indoor) {
+    const bands = ['#141a36', '#1a2244', '#222c52']
+    bands.forEach((col, i) => px(g, col, 0, i * 14, w, 14))
+  } else if (theme.sky) {
+    theme.sky.forEach((col, i) => px(g, col, 0, i * 14, w, 14))
+  }
+  if (theme.id === 'forest' || theme.id === 'desert' || theme.id === 'snow') {
+    // far hills, then near trees or dunes
+    for (let x = 0; x < w; x++) {
+      const h1 = 8 + Math.round(4 * Math.sin(x / 13 + 1) + 3 * Math.sin(x / 5.3))
+      px(g, night ? shade(theme.far, -0.5) : theme.far, x, 42 - h1, 1, h1)
+    }
+    if (theme.id === 'forest') {
+      for (let x = -4; x < w; x += 9 + Math.floor(r() * 5)) {
+        const th = 10 + Math.floor(r() * 6)
+        const col = night ? '#1e3a2a' : theme.near
+        for (let k = 0; k < th; k++) {
+          const half = Math.floor((k / th) * 4) + 1
+          px(g, col, x + 4 - half, 42 - th + k, half * 2, 1)
+        }
+      }
+    } else if (theme.id === 'desert') {
+      if (!night) {
+        px(g, '#fff4c0', 92, 6, 10, 10)
+        px(g, '#fff4c0', 91, 8, 12, 6)
+      }
+      for (let x = 0; x < w; x++) {
+        const h2 = 4 + Math.round(3 * Math.sin(x / 9 + 2))
+        px(g, night ? shade(theme.near, -0.5) : theme.near, x, 42 - h2, 1, h2)
+      }
+      for (const cx of [14, 104]) {
+        const col = night ? '#2a4a2a' : '#4a8a3a'
+        px(g, col, cx, 28, 3, 14)
+        px(g, col, cx - 3, 31, 2, 5)
+        px(g, col, cx - 3, 35, 4, 1)
+        px(g, col, cx + 4, 30, 2, 4)
+        px(g, col, cx + 2, 33, 3, 1)
+      }
+    } else {
+      for (const [mx, mh] of [[10, 22], [40, 28], [78, 20], [104, 26]]) {
+        for (let k = 0; k < mh; k++) {
+          const half = Math.floor(k * 0.9)
+          px(g, night ? '#5a6a8a' : '#a8b8d0', mx - half, 42 - mh + k, half * 2 + 1, 1)
+          if (k < 6) px(g, night ? '#c8d4e8' : '#ffffff', mx - half, 42 - mh + k, half * 2 + 1, 1)
+        }
+      }
+    }
+  } else {
+    // stone wall of bricks
+    const wall = night ? shade(theme.wall, -0.2) : theme.wall
+    px(g, wall, 0, 0, w, 44)
+    for (let row = 0; row < 11; row++) {
+      const off = row % 2 ? 6 : 0
+      for (let x = -off; x < w; x += 12) {
+        px(g, theme.mortar, x, row * 4, 12, 1)
+        px(g, theme.mortar, x, row * 4, 1, 4)
+        if (r() < 0.3) px(g, theme.wall2, x + 1, row * 4 + 1, 11, 3)
+      }
+    }
+    if (theme.id === 'cave') {
+      for (let x = 2; x < w; x += 7 + Math.floor(r() * 6)) {
+        const len = 3 + Math.floor(r() * 7)
+        for (let k = 0; k < len; k++) px(g, '#1a1226', x + Math.floor(k / 3), k, Math.max(1, 3 - Math.floor(k / 2)), 1)
+      }
+      for (const [cx, cy, col] of [[18, 34, '#6af0e0'], [96, 30, '#c07aff'], [60, 38, '#6af0e0']]) {
+        px(g, col, cx, cy, 2, 5)
+        px(g, col, cx - 2, cy + 2, 2, 3)
+        px(g, '#ffffff', cx, cy + 1, 1, 1)
+      }
+    }
+    px(g, shade(wall, -0.35), 0, 42, w, 2)
+  }
+  // ground, with a path through the middle
+  const gr = night ? shade(theme.ground, -0.45) : theme.ground
+  const gr2 = night ? shade(theme.ground2, -0.45) : theme.ground2
+  px(g, gr, 0, 42, w, H - 42)
+  for (let i = 0; i < 70; i++) px(g, gr2, Math.floor(r() * w), 42 + Math.floor(r() * 26), 2, 1)
+  const pa = night ? shade(theme.path, -0.45) : theme.path
+  const pa2 = night ? shade(theme.path2, -0.45) : theme.path2
+  px(g, pa, 0, 54, w, 9)
+  for (let i = 0; i < 30; i++) px(g, pa2, Math.floor(r() * w), 54 + Math.floor(r() * 9), 2, 1)
+  if (theme.id === 'dungeon' || theme.id === 'cave') {
+    for (let x = 0; x < w; x += 10) px(g, shade(gr, -0.25), x, 42, 1, 26)
+  }
+  bgCache.set(key, c)
+  return c
+}
+
+function shade(hex, amount) {
+  const n = parseInt(hex.slice(1), 16)
+  const f = (v) => Math.max(0, Math.min(255, Math.round(amount < 0 ? v * (1 + amount) : v + (255 - v) * amount)))
+  return `#${[(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => f(v).toString(16).padStart(2, '0')).join('')}`
+}
+
+/** What moves in a background: torches, crystals, stars. */
+function ambience(g, theme, night, t, w = W) {
+  if (theme.id === 'dungeon') {
+    for (const x of [12, 104]) {
+      px(g, '#5a4030', x, 22, 3, 6)
+      const f = t % 3
+      px(g, '#ff8a2a', x - 1 + (f === 1 ? 1 : 0), 17, 5, 5)
+      px(g, '#ffd040', x, 18 + (f === 2 ? 1 : 0), 3, 3)
+      g.globalAlpha = 0.12
+      px(g, '#ffb040', x - 7, 12, 17, 17)
+      g.globalAlpha = 1
+    }
+  }
+  if (night && theme.sky) {
+    const r = seeded(hash(theme.id + 'stars'))
+    for (let i = 0; i < 18; i++) {
+      const x = Math.floor(r() * w)
+      const y = Math.floor(r() * 26)
+      if ((i + Math.floor(t / 6)) % 5 !== 0) px(g, '#e8eeff', x, y)
+    }
+    px(g, '#f4f0d0', 92, 16, 6, 6)
+    px(g, '#141a36', 95, 15, 5, 5)
+  } else if (theme.id === 'forest' || theme.id === 'snow') {
+    const cx = ((t / 3) % (w + 30)) - 20
+    px(g, '#ffffff', cx, 8, 14, 3)
+    px(g, '#ffffff', cx + 3, 6, 7, 2)
+    if (theme.id === 'snow') {
+      for (let i = 0; i < 14; i++) px(g, '#ffffff', (i * 37 + t) % w, (i * 23 + t * 1.5) % 44)
+    }
+  }
+}
+
+// ---- drawing heroes and monsters --------------------------------------------------------------
+function drawHero(g, hero, x, y, pose, { flash = null, weapon = 'rest', flip = false } = {}) {
+  const cls = classOf(hero)
+  const pal = { ...cls.pal, S: skinOf(hero) }
+  const rows = { stand: HERO_STAND, step: HERO_STEP, sit: HERO_SIT, cheer: HERO_CHEER }[pose] ?? HERO_STAND
+  const top = pose === 'sit' ? y + 2 : y
+  if (pose !== 'sit' && pose !== 'cheer') drawWeapon(g, cls.id, x, top, weapon, flip, 'back')
+  blit(g, art(`hero-${pose}`, rows, pal, flash), x, top, { flip })
+  if (cls.id === 'mage' && hero.kind !== 'bot') {
+    const hx = flip ? x + 6 : x + 7
+    px(g, flash ?? pal.H, hx, top - 1, 2, 1)
+    px(g, flash ?? pal.H, flip ? hx : hx + 1, top - 2, 1, 1)
+  }
+  if (hero.kind === 'bot') blit(g, art('crown', CROWN, CROWN_PAL), x + 5, top - 2)
+  if (pose !== 'sit' && pose !== 'cheer') drawWeapon(g, cls.id, x, top, weapon, flip, 'front')
+}
+
+/** Weapons are a few strokes from the hand at (12, 9) of the sprite. */
+function drawWeapon(g, cls, x, y, swing, flip, layer) {
+  const X = (dx) => (flip ? x + 15 - dx : x + dx)
+  const p = (col, dx, dy, w = 1, h = 1) => px(g, col, flip ? X(dx) - w + 1 : X(dx), y + dy, w, h)
+  if (cls === 'knight') {
+    if (layer === 'back') {
+      p('#8b919e', 1, 8, 4, 5)
+      p('#d4a73a', 2, 9, 2, 3)
+      return
+    }
+    if (swing === 'strike') {
+      p('#d8dce6', 13, 9, 8, 1)
+      p('#ffffff', 14, 8, 6, 1)
+      p('#d4a73a', 12, 8, 1, 3)
+    } else if (swing === 'up') {
+      for (let k = 0; k < 7; k++) p('#d8dce6', 11 - Math.floor(k / 2), 8 - k)
+      p('#d4a73a', 11, 9, 3, 1)
+    } else {
+      p('#d8dce6', 13, 2, 1, 7)
+      p('#d4a73a', 12, 9, 3, 1)
+      p('#6b4a2a', 13, 10, 1, 2)
+    }
+  } else if (cls === 'mage') {
+    if (layer === 'back') return
+    const lean = swing === 'strike' ? 2 : swing === 'up' ? -1 : 0
+    for (let k = 0; k < 14; k++) p('#7a5530', 13 + (k < 5 ? Math.round((lean * (5 - k)) / 5) : 0), 1 + k)
+    const glow = swing === 'strike' ? '#fff2a0' : tick % 4 < 2 ? '#ff7a30' : '#ffa040'
+    p(glow, 12 + lean, -1, 3, 3)
+  } else if (cls === 'archer') {
+    if (layer === 'back') {
+      p('#7a5530', 2, 7, 2, 6)
+      p('#d8dce6', 2, 6, 1, 1)
+      p('#d8dce6', 3, 6, 1, 1)
+      return
+    }
+    for (let k = 0; k < 11; k++) p('#8a5a2a', 14 + (k > 2 && k < 8 ? 1 : 0), 4 + k)
+    const pull = swing === 'up' ? 2 : 0
+    p('#e8e4d4', 13 - pull, 5, 1, 9)
+    if (swing === 'up') p('#c9ced8', 11, 9, 5, 1)
+  } else if (cls === 'rogue') {
+    if (layer === 'back') {
+      if (swing === 'strike') p('#c9ced8', 2, 10, 3, 1)
+      return
+    }
+    const reach = swing === 'strike' ? 5 : swing === 'up' ? 0 : 2
+    p('#c9ced8', 13 + reach - 2, 9, 3, 1)
+    p('#7a2a3a', 12, 9, 1, 1)
+  } else if (cls === 'cleric') {
+    if (layer === 'back') return
+    if (swing === 'strike') {
+      p('#7a5530', 13, 9, 4, 1)
+      p('#d4a73a', 17, 8, 3, 3)
+    } else {
+      p('#7a5530', 13, 5, 1, 6)
+      p('#d4a73a', 12, 3, 3, 3)
+      p('#fff2a0', 13, 4, 1, 1)
+    }
+  }
+}
+
+function drawMonster(g, mon, x, y, { frozen = false, bar = true } = {}) {
+  const def = MONSTERS[mon.type]
+  const flash = mon.flash > 0 ? '#ffffff' : mon.state === 'dying' && tick % 2 ? '#ff6a6a' : null
+  const bob = frozen ? 0 : mon.state === 'enter' ? (tick % 4 < 2 ? 0 : 1) : tick % 8 < 4 ? 0 : 1
+  let rows = def.rows
+  if (mon.type === 'bat' && !frozen && tick % 4 < 2) rows = BAT_UP
+  const dy = def.fly ? y - 12 + Math.round(Math.sin(tick / 3) * 2) : y + bob
+  if (mon.type === 'slime' && !frozen && tick % 6 < 3) {
+    // squish
+    g.save()
+    g.translate(Math.round(x), Math.round(dy) + 16)
+    g.scale(1.1, 0.9)
+    g.drawImage(art(`mon-${mon.type}`, rows, def.pal, flash), 0, -16)
+    g.restore()
+  } else {
+    blit(g, art(`mon-${mon.type}${rows === BAT_UP ? '-up' : ''}`, rows, def.pal, flash), x, dy, { alpha: frozen ? 0.55 : 1 })
+  }
+  if (def.weapon && mon.state !== 'dying') {
+    const lunge = mon.lunge > 0
+    const wx = Math.round(x) + (lunge ? 0 : 2)
+    const wy = Math.round(dy) + (lunge ? 7 : 4)
+    if (def.weapon === 'axe') {
+      px(g, '#6b4a2a', wx + 1, wy, 1, 7)
+      px(g, '#9aa0ae', wx - 1, wy, 3, 3)
+      px(g, '#d8dce6', wx - 2, wy + 1, 1, 1)
+    } else if (def.weapon === 'club') {
+      px(g, '#8a5a2a', wx + 1, wy + 1, 2, 6)
+      px(g, '#6b4a2a', wx, wy, 3, 3)
+    } else if (def.weapon === 'rusty') {
+      px(g, '#a89070', wx + 1, wy - 2, 1, 8)
+      px(g, '#6b4a2a', wx, wy + 5, 3, 1)
+    }
+  }
+  // hp bar
+  if (bar && (mon.state !== 'enter' || mon.x < 100)) {
+    const bw = 14
+    px(g, '#120e18', x + 1, dy - 4, bw, 3)
+    px(g, '#e03a3a', x + 2, dy - 3, Math.max(0, Math.round(((bw - 2) * Math.max(0, mon.hp)) / mon.max)), 1)
+  }
+}
+
+const FAMILIAR_COLORS = ['#7af0ff', '#ff9af0', '#b0ff7a', '#ffd27a', '#a0a8ff']
+function drawFamiliars(g, hero, x, y) {
+  const list = hero.familiars ?? []
+  list.slice(0, 3).forEach((f, i) => {
+    const col = FAMILIAR_COLORS[hash(f.role ?? f.id) % FAMILIAR_COLORS.length]
+    const fx = x - 6 + i * 7
+    const fy = y - 6 + Math.round(Math.sin((tick + i * 5) / 3) * 2)
+    g.globalAlpha = 0.35
+    px(g, col, fx - 1, fy - 1, 5, 5)
+    g.globalAlpha = 1
+    px(g, col, fx, fy, 3, 3)
+    px(g, '#ffffff', fx + 1, fy + 1)
+  })
+  if (list.length > 3) text(g, `+${list.length - 3}`, x + 15, y - 7, '#ffffff')
+}
+
+function campfire(g, x, y, t) {
+  px(g, '#6b4a2a', x - 5, y + 2, 12, 2)
+  px(g, '#5a3a22', x - 3, y + 1, 8, 2)
+  const f = t % 3
+  g.globalAlpha = 0.14 + (f === 1 ? 0.04 : 0)
+  px(g, '#ffb040', x - 16, y - 12, 34, 20)
+  g.globalAlpha = 0.1
+  px(g, '#ffb040', x - 24, y - 6, 50, 14)
+  g.globalAlpha = 1
+  const flames = [
+    [[0, -6, 2, 7], [-2, -3, 2, 4], [3, -4, 2, 5]],
+    [[1, -7, 2, 8], [-2, -4, 2, 5], [3, -3, 2, 4]],
+    [[0, -5, 2, 6], [-1, -4, 2, 5], [3, -5, 2, 6]]
+  ][f]
+  for (const [dx, dy, w, h] of flames) px(g, '#ff6a2a', x + dx, y + dy, w, h)
+  px(g, '#ffd040', x, y - 3 + (f === 1 ? -1 : 0), 2, 4)
+  px(g, '#fff4c0', x, y - 1, 2, 2)
+}
+
+// ---- per-hero simulation ----------------------------------------------------------------------
+const sims = new Map()
+function simOf(hero) {
+  let s = sims.get(hero.id)
+  if (!s) {
+    s = { mon: null, spawnIn: rand(2, 10), t: rand(0, 10), heroDX: 0, proj: [], fx: [], nums: [], lvlUp: 0, heroHit: 0, state: hero.state, doneAt: 0 }
+    sims.set(hero.id, s)
+  }
+  return s
+}
+
+function monsterFor(hero) {
+  const t = (hero.tool ?? '').toLowerCase()
+  if (/edit|write|patch|replace|create|notebook/.test(t)) return 'orc'
+  if (/bash|shell|exec|command|terminal|powershell/.test(t)) return 'skeleton'
+  if (/read|grep|glob|search|list|ls|find|view/.test(t)) return 'slime'
+  if (/web|fetch|browser|url|http|navigate|mcp/.test(t)) return 'bat'
+  if (/task|agent/.test(t)) return 'goblin'
+  return ['orc', 'skeleton', 'goblin', 'slime', 'bat'][statOf(hero.id).kills % 5]
+}
+
+function viewOf(hero, sim) {
+  switch (hero.state) {
+    case 'working': return 'battle'
+    case 'monitoring': return 'guard'
+    case 'waiting': return 'wait'
+    case 'blocked': return 'down'
+    case 'done': return sim.doneAt && Date.now() - sim.doneAt < VICTORY_MS ? 'victory' : 'camp'
+    case 'asleep': return 'sleep'
+    default: return 'camp'
+  }
+}
+
+function burst(sim, x, y, colors, n, { up = 1, speed = 1 } = {}) {
+  for (let i = 0; i < n; i++) {
+    sim.fx.push({
+      x, y,
+      vx: (Math.random() - 0.5) * 2.4 * speed,
+      vy: (-Math.random() * 1.8 - 0.3) * up * speed,
+      life: rand(6, 12),
+      color: colors[i % colors.length]
+    })
+  }
+}
+
+function hit(sim, hero, dmg, crit) {
+  const mon = sim.mon
+  if (!mon || mon.state !== 'fight') return
+  mon.hp -= dmg
+  mon.flash = 2
+  mon.kx = 3
+  sim.nums.push({ text: crit ? `${dmg}!` : `${dmg}`, x: mon.x + 5, y: 38, life: 12, color: crit ? '#ffd040' : '#ffffff' })
+  burst(sim, mon.x + 6, 50, ['#ffffff', '#ffe08a'], crit ? 7 : 4)
+  if (mon.hp <= 0) {
+    mon.state = 'dying'
+    mon.t = 0
+  }
+}
+
+function stepBattle(sim, hero) {
+  const cls = classOf(hero)
+  if (!sim.mon) {
+    if (--sim.spawnIn <= 0) {
+      const type = monsterFor(hero)
+      const def = MONSTERS[type]
+      const lvl = levelOf(statOf(hero.id).xp)
+      const hp = rand(def.hp[0], def.hp[1]) + Math.floor(lvl / 3)
+      sim.mon = { type, hp, max: hp, x: (sim.w ?? W) + 4, state: 'enter', t: 0, flash: 0, kx: 0, lunge: 0, atkIn: rand(18, 30) }
+    }
+    sim.heroDX = 0
+    return
+  }
+  const mon = sim.mon
+  if (mon.flash > 0) mon.flash--
+  if (mon.kx > 0) mon.kx--
+  if (mon.state === 'enter') {
+    mon.x -= Math.max(1.5, (mon.x - 74) / 14)
+    if (mon.x <= 74) {
+      mon.x = 74
+      mon.state = 'fight'
+    }
+    return
+  }
+  if (mon.state === 'dying') {
+    mon.t++
+    if (mon.t === 8) {
+      burst(sim, mon.x + 7, 52, ['#cfc8d8', '#9a94a8', '#ffffff'], 10, { speed: 0.8 })
+      const st = statOf(hero.id)
+      const before = levelOf(st.xp)
+      const gold = rand(1, 3) + Math.floor(before / 2)
+      st.kills++
+      st.xp += mon.max
+      st.gold += gold
+      statsDirty = true
+      sim.nums.push({ text: `+${gold}G`, x: mon.x + 2, y: 40, life: 16, color: '#ffd040' })
+      burst(sim, mon.x + 7, 54, ['#ffd040', '#fff2a0'], 5, { up: 1.4 })
+      if (levelOf(st.xp) > before) {
+        sim.lvlUp = 24
+        burst(sim, HERO_X + 8, 50, ['#6ad0ff', '#ffffff', '#ffd040'], 14, { up: 1.5 })
+      }
+      sim.mon = null
+      sim.spawnIn = rand(6, 14)
+    }
+    return
+  }
+  // fight: the hero's attack rhythm
+  sim.t++
+  const cycle = cls.speed
+  const phase = sim.t % cycle
+  if (!cls.ranged) {
+    sim.heroDX = phase === 0 || phase === 1 ? 10 : phase === 2 ? 6 : phase === 3 ? 2 : phase >= cycle - 3 ? -2 : 0
+    if (phase === 1) {
+      const crit = Math.random() < 0.12
+      hit(sim, hero, rand(1, 2) * (crit ? 2 : 1), crit)
+      if (cls.id === 'rogue' && Math.random() < 0.4) setTimeout(() => hit(sim, hero, 1, false), 120)
+    }
+  } else {
+    sim.heroDX = phase >= cycle - 4 ? -1 : 0
+    if (phase === 0) {
+      if (cls.ranged === 'holy') {
+        sim.fx.push({ pillar: true, x: mon.x + 4, life: 8 })
+      } else {
+        sim.proj.push({ kind: cls.ranged, x: HERO_X + 15, y: cls.ranged === 'fire' ? 44 : 53, vx: cls.ranged === 'fire' ? 3 : 5 })
+      }
+    }
+    if (cls.ranged === 'holy' && phase === 4) {
+      const crit = Math.random() < 0.15
+      hit(sim, hero, rand(1, 2) * (crit ? 2 : 1), crit)
+    }
+  }
+  // familiars chip in
+  const fam = (hero.familiars ?? []).length
+  if (fam && sim.t % 20 === 7) {
+    sim.proj.push({ kind: 'spark', x: HERO_X + 2, y: 40, vx: 4, color: FAMILIAR_COLORS[sim.t % FAMILIAR_COLORS.length] })
+  }
+  // and the monster swings back now and then
+  if (--mon.atkIn <= 0 && mon.lunge === 0) {
+    mon.lunge = 6
+    mon.atkIn = rand(22, 36)
+  }
+  if (mon.lunge > 0) {
+    mon.lunge--
+    if (mon.lunge === 3) {
+      sim.heroHit = 3
+      burst(sim, HERO_X + 12, 50, ['#ff6a6a'], 3)
+    }
+  }
+}
+
+function stepFx(sim) {
+  stepProjectiles(sim)
+  stepParticles(sim)
+}
+
+function stepProjectiles(sim) {
+  for (const p of sim.proj) {
+    p.x += p.vx
+    if (sim.mon && sim.mon.state === 'fight' && p.x >= sim.mon.x + 3) {
+      p.done = true
+      if (p.kind === 'spark') hit(sim, null, 1, false)
+      else {
+        const crit = Math.random() < 0.15
+        hit(sim, null, rand(1, 2) * (crit ? 2 : 1), crit)
+        if (p.kind === 'fire') burst(sim, p.x, p.y, ['#ff6a2a', '#ffd040'], 8)
+      }
+    } else if (p.x > (sim.w ?? W)) p.done = true
+  }
+  sim.proj = sim.proj.filter((p) => !p.done)
+}
+
+function stepParticles(sim) {
+  for (const f of sim.fx) {
+    f.life--
+    if (!f.pillar) {
+      f.x += f.vx
+      f.y += f.vy
+      f.vy += 0.25
+    }
+  }
+  sim.fx = sim.fx.filter((f) => f.life > 0)
+  for (const n of sim.nums) {
+    n.life--
+    n.y -= 0.6
+  }
+  sim.nums = sim.nums.filter((n) => n.life > 0)
+  if (sim.lvlUp > 0) sim.lvlUp--
+  if (sim.heroHit > 0) sim.heroHit--
+}
+
+function drawFx(g, sim) {
+  for (const p of sim.proj) {
+    if (p.kind === 'fire') {
+      px(g, '#ff6a2a', p.x - 2, p.y - 1, 4, 3)
+      px(g, '#ffd040', p.x, p.y, 2, 1)
+      px(g, '#ff9a4a', p.x - 4, p.y, 2, 1)
+    } else if (p.kind === 'arrow') {
+      px(g, '#c9a46a', p.x - 6, p.y, 6, 1)
+      px(g, '#d8dce6', p.x, p.y - 1, 1, 3)
+      px(g, '#ffffff', p.x - 7, p.y - 1, 1, 3)
+    } else {
+      px(g, p.color, p.x, p.y, 2, 2)
+    }
+  }
+  for (const f of sim.fx) {
+    if (f.pillar) {
+      g.globalAlpha = f.life / 10
+      px(g, '#fff2a0', f.x, f.top ?? 0, 8, 60)
+      px(g, '#ffffff', f.x + 2, f.top ?? 0, 4, 60)
+      g.globalAlpha = 1
+    } else px(g, f.color, f.x, f.y, 1, 1)
+  }
+  for (const n of sim.nums) text(g, n.text, n.x, n.y, n.color)
+  if (sim.lvlUp > 0 && tick % 4 < 3) text(g, 'LEVEL UP', 44, VIEW.y + 3, '#6ad0ff')
+}
+
+// ---- scenes -----------------------------------------------------------------------------------
+function drawScene(card) {
+  const { g, hero, party } = card
+  const sim = simOf(hero)
+  const theme = themeOf(party)
+  const view = viewOf(hero, sim)
+  const night = view === 'camp' || view === 'sleep'
+  const cw = fitWidth(card.canvas, VIEW.w)
+  if (card.canvas.width !== cw) {
+    card.canvas.width = cw
+    g.imageSmoothingEnabled = false
+  }
+  const w = cw + VIEW.x
+  sim.w = w
+  g.setTransform(1, 0, 0, 1, -VIEW.x, -VIEW.y)
+  g.drawImage(background(theme, night, w), 0, 0)
+  ambience(g, theme, night, tick, w)
+  const heroY = FEET - 16
+
+  if (view === 'battle') {
+    stepBattle(sim, hero)
+    stepFx(sim)
+    const cls = classOf(hero)
+    if (sim.mon) {
+      const mx = sim.mon.x + (sim.mon.kx > 0 ? 2 : 0) - (sim.mon.lunge > 2 ? 6 : 0)
+      drawMonster(g, sim.mon, mx, heroY)
+    }
+    const phase = sim.t % cls.speed
+    const swing = !sim.mon || sim.mon.state !== 'fight' ? 'rest' : cls.ranged ? (phase >= cls.speed - 4 ? 'up' : phase < 2 ? 'strike' : 'rest') : phase < 3 ? 'strike' : phase >= cls.speed - 3 ? 'up' : 'rest'
+    const walking = !sim.mon || sim.mon.state === 'enter'
+    const pose = walking && tick % 6 < 3 ? 'step' : 'stand'
+    drawHero(g, hero, HERO_X + sim.heroDX - (sim.heroHit > 0 ? 2 : 0), heroY + (tick % 12 < 6 && !walking ? 0 : 0), pose, {
+      weapon: swing,
+      flash: sim.heroHit > 1 ? '#ff8080' : null
+    })
+    drawFamiliars(g, hero, HERO_X, heroY)
+    drawFx(g, sim)
+  } else if (view === 'guard') {
+    stepFx(sim)
+    const flip = Math.floor(tick / 18) % 2 === 1
+    drawHero(g, hero, HERO_X + 10, heroY, 'stand', { flip })
+    drawFamiliars(g, hero, HERO_X + 10, heroY)
+    const dots = '.'.repeat(1 + (Math.floor(tick / 4) % 3))
+    text(g, dots, HERO_X + 14, heroY - 9, '#ffffff')
+    drawFx(g, sim)
+  } else if (view === 'wait') {
+    if (sim.mon && sim.mon.state !== 'dying') drawMonster(g, sim.mon, sim.mon.x, heroY, { frozen: true })
+    drawHero(g, hero, HERO_X, heroY, 'stand')
+    const bob = Math.round(Math.sin(tick / 2) * 1.5)
+    px(g, '#120e18', HERO_X + 4, heroY - 14 + bob, 9, 9)
+    px(g, '#ffb43a', HERO_X + 5, heroY - 13 + bob, 7, 7)
+    text(g, '?', HERO_X + 7, heroY - 12 + bob, '#120e18', null)
+  } else if (view === 'down') {
+    g.globalAlpha = 0.18 + (tick % 6 < 3 ? 0.1 : 0)
+    px(g, '#a00000', 0, 0, w, H)
+    g.globalAlpha = 1
+    g.imageSmoothingEnabled = false
+    const king = art('king', KING.rows, KING.pal, tick % 36 === 0 ? '#ffffff' : null)
+    const kb = tick % 8 < 4 ? 0 : 1
+    g.drawImage(king, 64, FEET - 32 + kb, king.width * 2, king.height * 2)
+    px(g, '#4a2a6a', 62, FEET - 14 + kb, 3, 10)
+    px(g, '#9aa0ae', 58, FEET - 30 + kb, 2, 18)
+    g.save()
+    g.translate(HERO_X - 2, FEET + 1)
+    g.rotate(-Math.PI / 2)
+    drawHero(g, hero, 0, 0, 'stand', { flash: tick % 12 < 2 ? '#ff8080' : null })
+    g.restore()
+    if (tick % 6 < 4) {
+      px(g, '#120e18', HERO_X + 2, 36, 7, 9)
+      px(g, '#ff3a3a', HERO_X + 3, 37, 5, 7)
+      text(g, '!', HERO_X + 4, 38, '#ffffff', null)
+    }
+  } else if (view === 'victory') {
+    const open = Date.now() - sim.doneAt > 1200
+    blit(g, art(open ? 'chest-open' : 'chest-shut', open ? CHEST_OPEN : CHEST_SHUT, CHEST_PAL), 62, FEET - 7)
+    if (open && tick % 3 === 0) burst(sim, 68, FEET - 7, ['#ffd040', '#fff2a0', '#ffffff'], 2, { up: 1.3, speed: 0.8 })
+    stepFx(sim)
+    const jump = Math.max(0, Math.round(Math.sin(tick / 2) * 4))
+    drawHero(g, hero, HERO_X + 6, heroY - jump, tick % 8 < 4 ? 'cheer' : 'stand', { weapon: 'up' })
+    drawFamiliars(g, hero, HERO_X + 6, heroY)
+    drawFx(g, sim)
+    text(g, 'CLEAR!', 48, VIEW.y + 3, '#ffd040')
+  } else {
+    // camp or sleep: night, a tent and a fire
+    blit(g, art('tent', TENT, TENT_PAL), 84, FEET - 15)
+    if (view === 'camp') campfire(g, 62, FEET - 2, tick)
+    else {
+      px(g, '#3a2a1a', 57, FEET, 12, 2)
+      if (tick % 10 < 5) px(g, '#8a8a9a', 62, FEET - 4 - (tick % 5), 1, 1)
+    }
+    drawHero(g, hero, HERO_X + 10, heroY, 'sit')
+    if (view === 'sleep' || hero.state === 'idle') {
+      const z = Math.floor(tick / 5) % 3
+      text(g, 'Z', HERO_X + 22 + z * 2, heroY - 4 - z * 4, '#c8d4ff')
+    }
+    if (view === 'camp') {
+      for (let i = 0; i < 2; i++) {
+        const k = (tick + i * 9) % 18
+        px(g, '#9a94a8', 62 + Math.round(Math.sin((tick + i * 7) / 3)), FEET - 10 - k, 1, 1)
+      }
+    }
+  }
+  if (view !== 'battle' && sim.mon && view !== 'wait') sim.mon = null
+}
+
+// ---- alliances: every hero at work at once, whichever bot or project, fights one boss together --------------
+const raids = new Map()
+/** Logical width of a raid scene for this many heroes (commanders included). */
+const raidWidth = (n) => 104 + 20 * n
+const RAID_TOP = 14
+const RAID_H = 54
+
+function raidOf(party) {
+  let r = raids.get(party.id)
+  if (!r) raids.set(party.id, (r = { boss: null, spawnIn: 4, t: 0, members: new Map(), proj: [], fx: [], nums: [], wave: null, victory: 0, w: 0 }))
+  return r
+}
+
+/** Where member i stands: two staggered rows so a big party still fits. */
+function raidSpot(i, commanders) {
+  const x = 8 + (commanders.length ? commanders.length * 14 + 2 : 0) + i * 18
+  const y = FEET - 16 - (i % 2 ? 6 : 0)
+  return { x, y }
+}
+
+function bossFor(members) {
+  const votes = {}
+  for (const h of members) votes[monsterFor(h)] = (votes[monsterFor(h)] ?? 0) + 1
+  return Object.entries(votes).sort((a, b) => b[1] - a[1])[0][0]
+}
+
+function raidHit(r, dmg, crit, x) {
+  const boss = r.boss
+  if (!boss || boss.state !== 'fight') return
+  boss.hp -= dmg
+  boss.flash = 2
+  boss.kx = 2
+  r.nums.push({ text: crit ? `${dmg}!` : `${dmg}`, x: boss.x + 8 + rand(-6, 10), y: RAID_TOP + 18 + rand(0, 6), life: 12, color: crit ? '#ffd040' : '#ffffff' })
+  burst(r, x ?? boss.x + 12, FEET - 12 + rand(-6, 4), ['#ffffff', '#ffe08a'], crit ? 6 : 3)
+  if (boss.hp <= 0) {
+    boss.state = 'dying'
+    boss.t = 0
+  }
+}
+
+function stepRaid(r, members, commanders) {
+  const w = r.w
+  for (const h of members) if (!r.members.has(h.id)) r.members.set(h.id, { t: rand(0, 12), dx: 0, hit: 0 })
+  for (const id of [...r.members.keys()]) if (!members.some((h) => h.id === id)) r.members.delete(id)
+  if (r.victory > 0) r.victory--
+  const boss = r.boss
+  if (!boss) {
+    if (--r.spawnIn <= 0) {
+      const type = bossFor(members)
+      const def = MONSTERS[type]
+      const lvls = members.reduce((a, h) => a + levelOf(statOf(h.id).xp), 0)
+      let hp = 0
+      for (const _ of members) hp += rand(def.hp[0], def.hp[1]) * 2
+      hp += lvls
+      r.boss = { type, hp, max: hp, x: w + 4, state: 'enter', t: 0, flash: 0, kx: 0, lunge: 0, atkIn: rand(24, 36) }
+    }
+    for (const m of r.members.values()) m.dx = 0
+  } else {
+    if (boss.flash > 0) boss.flash--
+    if (boss.kx > 0) boss.kx--
+    if (boss.state === 'enter') {
+      boss.x -= Math.max(1.5, (boss.x - r.stand) / 14)
+      if (boss.x <= r.stand) {
+        boss.x = r.stand
+        boss.state = 'fight'
+      }
+    } else if (boss.state === 'dying') {
+      boss.t++
+      if (boss.t === 10) {
+        burst(r, boss.x + 16, FEET - 14, ['#cfc8d8', '#9a94a8', '#ffffff', '#ffd040'], 24, { speed: 1.4 })
+        const share = Math.ceil(boss.max / members.length) + 2
+        members.forEach((h, i) => {
+          const st = statOf(h.id)
+          const before = levelOf(st.xp)
+          const gold = rand(2, 4) + Math.floor(before / 2)
+          st.kills++
+          st.xp += share
+          st.gold += gold
+          const { x, y } = raidSpot(i, commanders)
+          r.nums.push({ text: `+${gold}G`, x: x - 1, y: y - 8, life: 18, color: '#ffd040' })
+          if (levelOf(st.xp) > before) burst(r, x + 8, y + 6, ['#6ad0ff', '#ffffff'], 10, { up: 1.5 })
+        })
+        statsDirty = true
+        r.victory = 26
+        r.boss = null
+        r.spawnIn = rand(14, 22)
+      }
+    } else {
+      // everyone attacks on their own rhythm
+      members.forEach((h, i) => {
+        const m = r.members.get(h.id)
+        const cls = classOf(h)
+        const { x, y } = raidSpot(i, commanders)
+        m.t++
+        const phase = m.t % cls.speed
+        m.dx = !cls.ranged ? (phase < 2 ? 4 : phase >= cls.speed - 2 ? -1 : 0) : phase >= cls.speed - 3 ? -1 : 0
+        if (phase === 0) {
+          if (cls.ranged === 'holy') r.fx.push({ pillar: true, x: boss.x + 10 + rand(-4, 4), life: 8, top: RAID_TOP })
+          else r.proj.push({ kind: cls.ranged || 'slash', x: x + 15, y: y + (cls.ranged === 'fire' ? 0 : 9), vx: cls.ranged === 'fire' ? 3.5 : cls.ranged === 'arrow' ? 5 : 4 })
+        }
+        if (cls.ranged === 'holy' && phase === 4) {
+          const crit = Math.random() < 0.15
+          raidHit(r, rand(1, 2) * (crit ? 2 : 1), crit)
+        }
+        if ((h.familiars ?? []).length && m.t % 20 === 7) r.proj.push({ kind: 'spark', x: x + 2, y: y - 4, vx: 4, color: FAMILIAR_COLORS[m.t % FAMILIAR_COLORS.length] })
+      })
+      // the commanders's war cry lifts everyone now and then
+      if (commanders.length && r.t % 48 === 0) {
+        r.nums.push({ text: '+', x: 8, y: FEET - 30, life: 10, color: '#6ad0ff' })
+        members.forEach((_, i) => {
+          const { x, y } = raidSpot(i, commanders)
+          burst(r, x + 8, y + 2, ['#6ad0ff'], 2, { up: 1.2, speed: 0.6 })
+        })
+      }
+      // the boss answers with a shockwave along the ground
+      if (--boss.atkIn <= 0 && !r.wave) {
+        boss.lunge = 8
+        boss.atkIn = rand(30, 46)
+        r.wave = { x: boss.x - 2 }
+      }
+      if (boss.lunge > 0) boss.lunge--
+    }
+  }
+  r.t++
+  if (r.wave) {
+    r.wave.x -= 3
+    members.forEach((h, i) => {
+      const { x } = raidSpot(i, commanders)
+      if (Math.abs(r.wave.x - (x + 8)) < 2) r.members.get(h.id).hit = 3
+    })
+    if (r.wave.x < 0) r.wave = null
+  }
+  for (const m of r.members.values()) if (m.hit > 0) m.hit--
+  // projectiles and particles
+  for (const p of r.proj) {
+    p.x += p.vx
+    if (r.boss && r.boss.state === 'fight' && p.x >= r.boss.x + 8) {
+      p.done = true
+      const crit = p.kind !== 'spark' && Math.random() < 0.15
+      raidHit(r, p.kind === 'spark' ? 1 : rand(1, 2) * (crit ? 2 : 1), crit, p.x)
+      if (p.kind === 'fire') burst(r, p.x, p.y, ['#ff6a2a', '#ffd040'], 6)
+    } else if (p.x > w) p.done = true
+  }
+  r.proj = r.proj.filter((p) => !p.done)
+  stepParticles(r)
+}
+
+function drawRaid(card) {
+  const { g, party, members, commanders } = card
+  const r = raidOf(party)
+  const n = members.length + commanders.length
+  const w = fitWidth(card.canvas, raidWidth(n))
+  if (card.canvas.width !== w) {
+    card.canvas.width = w
+    g.imageSmoothingEnabled = false
+  }
+  r.w = w
+  r.stand = Math.min(w - 42, raidSpot(members.length - 1, commanders).x + 58)
+  stepRaid(r, members, commanders)
+  const theme = card.theme ?? themeOf(party)
+  g.setTransform(1, 0, 0, 1, 0, -RAID_TOP)
+  g.drawImage(background(theme, false, w), 0, 0)
+  ambience(g, theme, false, tick, w)
+
+  // boss, twice the size
+  const boss = r.boss
+  if (boss) {
+    const bx = boss.x + (boss.kx > 0 ? 2 : 0) - (boss.lunge > 4 ? 5 : 0)
+    g.save()
+    g.translate(Math.round(bx), FEET - 32)
+    g.scale(2, 2)
+    drawMonster(g, boss, 0, 0, { bar: false })
+    g.restore()
+    const bw = 40
+    const bxBar = Math.min(Math.round(boss.x) + 20, w - bw - 4)
+    text(g, 'BOSS', bxBar - 18, RAID_TOP + 3, '#ff6a6a')
+    px(g, '#120e18', bxBar, RAID_TOP + 3, bw, 5)
+    px(g, '#5a1a1a', bxBar + 1, RAID_TOP + 4, bw - 2, 3)
+    px(g, '#e03a3a', bxBar + 1, RAID_TOP + 4, Math.max(0, Math.round(((bw - 2) * Math.max(0, boss.hp)) / boss.max)), 3)
+  }
+  if (r.wave) {
+    px(g, '#ffffff', r.wave.x, FEET - 3, 2, 3)
+    px(g, '#c8c0d8', r.wave.x + 2, FEET - 2, 3, 2)
+    px(g, '#9a94a8', r.wave.x + 5, FEET - 1, 4, 1)
+  }
+
+  // the commanders: bots keeping an eye on their desks, each under its own banner
+  const spots = new Map()
+  commanders.forEach((c, k) => {
+    const cx = 4 + k * 14
+    spots.set(c.id, { x: cx, y: FEET - 16 })
+    if (card.roles.get(c.id) === 'support') {
+      // a handoff partner: no banner, a healing glow and a spark now and then
+      g.globalAlpha = 0.25 + (tick % 10 < 5 ? 0.1 : 0)
+      px(g, '#7affb0', cx + 2, FEET - 18, 12, 18)
+      g.globalAlpha = 1
+      if ((tick + k * 5) % 24 === 0 && members.length) {
+        const { x, y } = raidSpot((tick + k) % members.length, commanders)
+        burst(r, x + 8, y + 4, ['#7affb0', '#ffffff'], 4, { up: 1.2, speed: 0.6 })
+      }
+      drawHero(g, c, cx, FEET - 16, 'stand', { weapon: r.victory ? 'up' : 'rest' })
+      if (selected === c.id) px(g, '#ffd76a', cx + 3, FEET + 1, 10, 1)
+      return
+    }
+    const col = FAMILIAR_COLORS[hash(c.name) % FAMILIAR_COLORS.length]
+    const top = FEET - 34 - (k % 2) * 3
+    px(g, '#6b4a2a', cx, top, 1, 30)
+    const wave = (tick + k * 3) % 8 < 4 ? 0 : 1
+    px(g, col, cx + 1, top + wave, 9, 6)
+    px(g, '#ffffff', cx + 4, top + 2 + wave, 3, 2)
+    drawHero(g, c, cx, FEET - 16, 'stand', { weapon: r.victory ? 'up' : 'rest' })
+    if (selected === c.id) px(g, '#ffd76a', cx + 3, FEET + 1, 10, 1)
+  })
+  // back row first so the front row overlaps it
+  const order = members.map((h, i) => [h, i]).sort((a, b) => (a[1] % 2 ? 0 : 1) - (b[1] % 2 ? 0 : 1))
+  for (const [h, i] of order) {
+    const m = r.members.get(h.id) ?? { dx: 0, hit: 0, t: 0 }
+    const { x, y } = raidSpot(i, commanders)
+    const cls = classOf(h)
+    const phase = m.t % cls.speed
+    const swing = r.victory ? 'up' : !boss || boss.state !== 'fight' ? 'rest' : phase < 2 ? 'strike' : phase >= cls.speed - 3 ? 'up' : 'rest'
+    const pose = r.victory ? (tick % 8 < 4 ? 'cheer' : 'stand') : !boss || boss.state === 'enter' ? (tick % 6 < 3 ? 'step' : 'stand') : 'stand'
+    const jump = r.victory ? Math.max(0, Math.round(Math.sin((tick + i * 2) / 2) * 3)) : 0
+    drawHero(g, h, x + m.dx - (m.hit > 0 ? 2 : 0), y - jump, pose, { weapon: swing, flash: m.hit > 1 ? '#ff8080' : null })
+    if (selected === h.id) px(g, '#ffd76a', x + 3, y + 17, 10, 1)
+    spots.set(h.id, { x, y })
+  }
+  // handoff ties: a dotted line over the heads of every linked pair
+  for (const l of card.links) {
+    const a = spots.get(l.from)
+    const b = spots.get(l.to)
+    if (!a || !b) continue
+    const col = l.kind === 'handoff' ? '#6ad0ff' : '#c8a0ff'
+    const x1 = a.x + 8
+    const x2 = b.x + 8
+    const lift = RAID_TOP + 11
+    const lo = Math.min(x1, x2)
+    const hi = Math.max(x1, x2)
+    for (const x of [x1, x2]) {
+      px(g, '#120e18', x - 1, lift, 3, a.y - lift - 2)
+      px(g, col, x, lift, 1, a.y - lift - 2)
+    }
+    px(g, '#120e18', lo, lift - 1, hi - lo + 1, 3)
+    for (let x = lo; x <= hi; x++) if ((x + Math.floor(tick / 2)) % 3 !== 0) px(g, col, x, lift)
+    const mid = Math.round((lo + hi) / 2)
+    px(g, '#120e18', mid - 2, lift - 2, 5, 5)
+    px(g, col, mid - 1, lift - 1, 3, 3)
+    px(g, '#ffffff', mid, lift, 1, 1)
+  }
+  for (const p of r.proj) {
+    if (p.kind === 'slash') {
+      px(g, '#ffffff', p.x, p.y - 3, 1, 7)
+      px(g, '#d8dce6', p.x - 1, p.y - 4, 1, 2)
+      px(g, '#d8dce6', p.x - 1, p.y + 3, 1, 2)
+    }
+  }
+  drawFx(g, { ...r, proj: r.proj.filter((p) => p.kind !== 'slash'), lvlUp: 0 })
+  if (r.victory > 0) text(g, 'VICTORY', Math.round((r.stand ?? w - 42) / 2) + 6, RAID_TOP + 3, '#ffd040')
+  else text(g, `ALLIANCE ${members.length}`, 4, RAID_TOP + 3, '#6ad0ff')
+}
+
+// ---- DOM: cards, captions, details ------------------------------------------------------------
+const guild = document.getElementById('guild')
+const statsEl = document.getElementById('stats')
+const detail = document.getElementById('detail')
+const hideBtn = document.getElementById('hide-resting')
+const cards = new Map()
+let snapshot = null
+let selected = null
+let tick = 0
+
+function captionOf(hero, party, view, sim) {
+  switch (view) {
+    case 'battle': {
+      const mon = MONSTERS[sim.mon?.type ?? monsterFor(hero)]
+      const what = hero.toolInput ? base(hero.toolInput) : hero.tool ?? '작전 구상'
+      return `⚔ ${mon.ko} 토벌 중 · ${what}`
+    }
+    case 'guard': {
+      const busy = party.heroes.filter((h) => h !== hero && ['working', 'waiting', 'blocked', 'monitoring'].includes(h.state)).length
+      return hero.kind === 'bot' && busy ? `👁 파티원 ${busy}명을 지켜보는 중` : '👁 주변을 경계하는 중'
+    }
+    case 'wait': return `❓ ${hero.ask ?? '명령을 기다리고 있어요!'}`
+    case 'down': return '❗ 위기! 해골왕에게 가로막혔어요'
+    case 'victory': return `🏆 ${hero.said ?? '퀘스트 완료!'}`
+    case 'sleep': return '💤 여관에서 잠들었어요'
+    default: return hero.state === 'idle' ? '🔥 모닥불 앞에서 졸고 있어요' : `🔥 ${hero.said ?? '모닥불에서 휴식 중'}`
+  }
+}
+
+function makeCard(hero) {
+  const el = document.createElement('div')
+  el.className = 'card'
+  el.innerHTML = '<canvas width="96" height="54"></canvas><div class="meta"><span class="name"></span><span class="cls"></span></div><div class="line"></div><div class="xp"><i></i></div>'
+  const canvas = el.querySelector('canvas')
+  const g = canvas.getContext('2d')
+  g.imageSmoothingEnabled = false
+  const card = { el, g, canvas, hero, party: null, nameEl: el.querySelector('.name'), clsEl: el.querySelector('.cls'), lineEl: el.querySelector('.line'), xpEl: el.querySelector('.xp i') }
+  el.addEventListener('click', () => select(card.hero.id))
+  return card
+}
+
+function makeRaidCard(party) {
+  const el = document.createElement('div')
+  el.className = 'card raid'
+  el.innerHTML = '<canvas width="144" height="54"></canvas><div class="meta"><span class="name"></span><span class="cls"></span></div><div class="chips"></div>'
+  const canvas = el.querySelector('canvas')
+  const g = canvas.getContext('2d')
+  g.imageSmoothingEnabled = false
+  return { raid: true, el, g, canvas, party, theme: null, partyOf: new Map(), roles: new Map(), links: [], members: [], commanders: [], nameEl: el.querySelector('.name'), clsEl: el.querySelector('.cls'), chipsEl: el.querySelector('.chips') }
+}
+
+function refreshRaidCaption(card) {
+  const { party, members, commanders } = card
+  const r = raidOf(party)
+  const boss = MONSTERS[r.boss?.type ?? bossFor(members)]
+  const on = [...members, ...commanders].some((h) => h.id === selected)
+  card.el.className = `card raid${on ? ' selected' : ''}`
+  const bands = new Set(members.map((h) => card.partyOf.get(h.id)))
+  for (const c of commanders) bands.add(card.partyOf.get(c.id))
+  const support = commanders.filter((c) => card.roles.get(c.id) === 'support').length
+  const command = commanders.length - support
+  card.nameEl.textContent = `⚔ 연합군 · ${bands.size}개 부대 ${members.length}명${command ? ` + 지휘관 ${command}` : ''}${support ? ` + 지원 ${support}` : ''}`
+  card.clsEl.textContent = r.victory ? '🏆 보스 격파!' : `${boss.ko} 대장 토벌 중`
+  const people = [...commanders, ...members]
+  const html = people
+    .map((h) => {
+      const st = statOf(h.id)
+      const what = card.roles.get(h.id) === 'support' ? '🤝 핸드오프 지원' : commanders.includes(h) ? '지휘 중' : h.toolInput ? base(h.toolInput) : h.tool ?? '작전 구상'
+      return `<button class="chip${selected === h.id ? ' on' : ''}" data-id="${esc(h.id)}" title="${esc(h.name)} · ${esc(what)}">${h.kind === 'bot' ? '♛ ' : ''}${esc(h.name)} <small>${h.kind === 'bot' ? '' : `${esc(card.partyOf.get(h.id) ?? '')} · `}${classOf(h).ko} ${levelOf(st.xp)} · ${esc(what)}</small></button>`
+    })
+    .join('')
+  if (card.chipsEl.innerHTML !== html) {
+    card.chipsEl.innerHTML = html
+    for (const b of card.chipsEl.querySelectorAll('.chip')) b.addEventListener('click', () => select(b.dataset.id))
+  }
+}
+
+function refreshCaption(card) {
+  if (card.raid) return refreshRaidCaption(card)
+  const { hero, party } = card
+  const sim = simOf(hero)
+  const view = viewOf(hero, sim)
+  const st = statOf(hero.id)
+  const lvl = levelOf(st.xp)
+  const cls = classOf(hero)
+  card.el.className = `card ${hero.state}${selected === hero.id ? ' selected' : ''}`
+  card.nameEl.innerHTML = `${hero.kind === 'bot' ? '<span class="crown">♛</span> ' : ''}${esc(hero.name)}`
+  card.nameEl.title = hero.name
+  card.clsEl.textContent = `${hero.kind === 'bot' ? '길드장 ' : ''}${cls.ko} Lv.${lvl}`
+  const line = captionOf(hero, party, view, sim)
+  card.lineEl.textContent = line
+  card.lineEl.title = line
+  card.xpEl.style.width = `${Math.round((100 * (st.xp - xpFor(lvl))) / Math.max(1, xpFor(lvl + 1) - xpFor(lvl)))}%`
+}
+
+const RESTING = new Set(['done', 'idle', 'asleep'])
+
+function apply(snap) {
+  snapshot = snap
+  const seen = new Set()
+  const frag = document.createDocumentFragment()
+  let heroes = 0
+  let fighting = 0
+  let need = 0
+  // everyone at work at once, whichever bot or project they belong to, joins one alliance; a bot
+  // that keeps an eye on its own desks in it commands from the back
+  const allied = []
+  for (const party of snap.parties) for (const h of party.heroes) if (h.state === 'working') allied.push({ h, party })
+  const inAlliance = new Set()
+  // whoever handed work to (or took it from) a hero at work stands with it as support, unless it
+  // needs you itself
+  links = rememberLinks(snap.links)
+  const byId = new Map()
+  for (const party of snap.parties) for (const h of party.heroes) byId.set(h.id, { h, party })
+  const fightingIds = new Set(allied.map((a) => a.h.id))
+  const supporters = []
+  for (const l of links) {
+    for (const [mine, other] of [[l.from, l.to], [l.to, l.from]]) {
+      const o = byId.get(other)
+      if (!fightingIds.has(mine) || !o || fightingIds.has(other) || supporters.some((x) => x.h.id === other)) continue
+      if (o.h.state === 'waiting' || o.h.state === 'blocked') continue
+      supporters.push(o)
+    }
+  }
+  if (allied.length >= 2 || (allied.length >= 1 && supporters.length >= 1)) {
+    const fighting = new Set(allied.map((a) => a.party.id))
+    const roles = new Map()
+    const commanders = snap.parties.filter((p) => fighting.has(p.id)).map((p) => p.heroes.find((h) => h.kind === 'bot' && h.state === 'monitoring')).filter(Boolean)
+    for (const c of commanders) roles.set(c.id, 'command')
+    for (const s of supporters) if (!roles.has(s.h.id)) {
+      roles.set(s.h.id, 'support')
+      commanders.push(s.h)
+    }
+    let card = cards.get('raid:all')
+    if (!card) cards.set('raid:all', (card = makeRaidCard({ id: 'all', name: 'alliance' })))
+    const counts = {}
+    for (const a of allied) counts[a.party.id] = (counts[a.party.id] ?? 0) + 1
+    const lead = snap.parties.find((p) => p.id === Object.entries(counts).sort((x, y) => y[1] - x[1])[0][0])
+    card.theme = themeOf(lead)
+    card.members = allied.map((a) => a.h)
+    card.commanders = commanders
+    card.partyOf = new Map([...allied, ...supporters].map((a) => [a.h.id, a.party.name]))
+    for (const c of commanders) if (!card.partyOf.has(c.id)) card.partyOf.set(c.id, byId.get(c.id)?.party.name)
+    card.roles = roles
+    card.links = links
+    for (const h of [...card.members, ...commanders]) inAlliance.add(h.id)
+    seen.add('raid:all')
+    refreshCaption(card)
+    const section = document.createElement('section')
+    section.innerHTML = `<h2>⚔ 연합군 <small>${[...new Set([...allied, ...supporters].map((a) => a.party.name))].map(esc).join(' · ')}</small></h2><div class="grid"></div>`
+    section.querySelector('.grid').appendChild(card.el)
+    frag.appendChild(section)
+  } else raids.delete('all')
+  for (const party of snap.parties) {
+    const visible = party.heroes.filter((h) => !hideResting || !RESTING.has(h.state))
+    for (const hero of party.heroes) {
+      heroes++
+      if (hero.state === 'working') fighting++
+      if (hero.state === 'waiting' || hero.state === 'blocked') need++
+      const sim = simOf(hero)
+      if (hero.state !== sim.state) {
+        if (hero.state === 'done' && snapshot && sim.seen) sim.doneAt = Date.now()
+        sim.state = hero.state
+      }
+      sim.seen = true
+    }
+    if (!visible.length) continue
+    const section = document.createElement('section')
+    const theme = themeOf(party)
+    section.innerHTML = `<h2>${party.bot ? '🏰' : '🗺'} ${esc(party.name)} ${party.bot ? '원정대' : '파티'} <small>${theme.ko} · ${party.heroes.length}명</small></h2><div class="grid"></div>`
+    const grid = section.querySelector('.grid')
+    const solo = visible.filter((h) => !inAlliance.has(h.id))
+    if (!solo.length) continue
+    for (const hero of solo) {
+      seen.add(hero.id)
+      let card = cards.get(hero.id)
+      if (!card) cards.set(hero.id, (card = makeCard(hero)))
+      card.hero = hero
+      card.party = party
+      refreshCaption(card)
+      grid.appendChild(card.el)
+    }
+    frag.appendChild(section)
+  }
+  for (const [id] of cards) if (!seen.has(id)) cards.delete(id)
+  guild.replaceChildren(frag)
+  if (!snap.parties.length) guild.innerHTML = `<div class="empty">${snap.error ? `길드와 연락이 끊겼어요: ${esc(snap.error)}` : '아직 모험을 떠난 영웅이 없어요.'}</div>`
+  const total = Object.values(stats).reduce((a, s) => ({ kills: a.kills + s.kills, gold: a.gold + s.gold }), { kills: 0, gold: 0 })
+  statsEl.innerHTML = `파티 <b>${snap.parties.length}</b> · 영웅 <b>${heroes}</b> · 전투 중 <b>${fighting}</b> · <span class="need">도움 필요 <b>${need}</b></span> · 처치 <b>${total.kills}</b> · <span class="gold">${total.gold}G</span>`
+  renderDetail()
+}
+
+function select(id) {
+  selected = selected === id ? null : id
+  for (const c of cards.values()) refreshCaption(c)
+  renderDetail()
+}
+
+function findHero(id) {
+  for (const p of snapshot?.parties ?? []) for (const h of p.heroes) if (h.id === id) return { hero: h, party: p }
+  return null
+}
+
+const STATE_KO = { working: '전투 중', monitoring: '경계 중', waiting: '명령 대기', blocked: '위기', done: '퀘스트 완료', idle: '휴식', asleep: '수면' }
+
+function renderDetail() {
+  const found = selected && findHero(selected)
+  if (!found) {
+    detail.className = ''
+    detail.innerHTML = ''
+    return
+  }
+  const { hero, party } = found
+  const st = statOf(hero.id)
+  const cls = classOf(hero)
+  const rows = [
+    ['직업', `${hero.kind === 'bot' ? '길드장 · ' : ''}${cls.ko} Lv.${levelOf(st.xp)} (XP ${st.xp})`],
+    ['소속', `${party.name} ${party.bot ? '원정대' : '파티'}`],
+    hero.where && ['작업터', hero.where],
+    ['상태', STATE_KO[hero.state] ?? hero.state],
+    hero.task && ['퀘스트', hero.task],
+    hero.tool && ['스킬', `${hero.tool}${hero.toolInput ? ` · ${hero.toolInput}` : ''}`],
+    hero.ask && ['요청', hero.ask],
+    hero.said && ['마지막 말', hero.said],
+    (() => {
+      const tied = links.filter((l) => l.from === hero.id || l.to === hero.id)
+      if (!tied.length) return null
+      const name = (id) => findHero(id)?.hero.name ?? id.replace(/^bot:/, '')
+      return ['동맹', tied.map((l) => (l.from === hero.id ? `→ ${name(l.to)}` : `← ${name(l.from)}`) + (l.kind === 'handoff' ? ' (핸드오프)' : ' (메시지)')).join(', ')]
+    })(),
+    hero.familiars?.length && ['소환수', hero.familiars.map((f) => f.role ?? 'agent').join(', ')],
+    ['전적', `몬스터 ${st.kills}마리 처치 · ${st.gold}G`]
+  ].filter(Boolean)
+  detail.className = 'open'
+  detail.innerHTML = `<h3><span>${hero.kind === 'bot' ? '♛ ' : ''}${esc(hero.name)}</span><button title="닫기">✕</button></h3><dl>${rows
+    .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`)
+    .join('')}</dl><button class="open-btn" ${hero.paneKey ? '' : 'disabled'}>Orca에서 열기</button><span class="note"></span>`
+  detail.querySelector('h3 button').addEventListener('click', () => select(hero.id))
+  const btn = detail.querySelector('.open-btn')
+  const note = detail.querySelector('.note')
+  if (!hero.paneKey) note.textContent = '봇은 Orca 사이드바에서 열어 주세요'
+  btn.addEventListener('click', async () => {
+    btn.disabled = true
+    note.textContent = '이동하는 중…'
+    try {
+      const out = await orca.plugin.request('guild.switch', { paneKey: hero.paneKey }, { timeoutMs: 20000 })
+      note.textContent = out.ok ? '' : out.error
+    } catch (error) {
+      note.textContent = error?.message ?? String(error)
+    }
+    btn.disabled = false
+  })
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && selected) select(selected)
+})
+
+function renderHide() {
+  hideBtn.setAttribute('aria-pressed', String(hideResting))
+}
+hideBtn.addEventListener('click', () => {
+  hideResting = !hideResting
+  try {
+    localStorage.setItem(HIDE_KEY, String(hideResting))
+  } catch {}
+  renderHide()
+  if (snapshot) apply(snapshot)
+})
+renderHide()
+
+// ---- loops ------------------------------------------------------------------------------------
+async function poll() {
+  if (document.visibilityState !== 'hidden') {
+    try {
+      apply(await orca.plugin.request('guild.snapshot', undefined, { timeoutMs: 15000 }))
+    } catch (error) {
+      if (!snapshot) statsEl.textContent = `워커가 응답하지 않아요: ${error?.message ?? error}`
+    }
+  }
+  setTimeout(poll, POLL_MS)
+}
+
+setInterval(() => {
+  if (document.visibilityState === 'hidden') return
+  tick++
+  for (const card of cards.values()) {
+    if (!card.el.isConnected) continue
+    if (card.raid) drawRaid(card)
+    else drawScene(card)
+    if (tick % FPS === 0) refreshCaption(card)
+  }
+}, 1000 / FPS)
+
+/** For screenshots and demos without Orca: `?demo` in the URL fills the guild with made-up heroes. */
+function demo() {
+  const h = (name, state, tool = null, extra = {}) => ({
+    id: `demo:${name}`, kind: 'agent', name, where: 'feature/demo', state, tool, toolInput: tool ? 'src/panel.js' : null,
+    task: 'Fix the login bug', said: 'Done: the login bug is fixed.', ask: null, familiars: [], paneKey: null, environment: null, ...extra
+  })
+  return {
+    at: Date.now(), error: null,
+    links: [{ from: 'demo:Log bro', to: 'demo:WEB-160', kind: 'handoff' }],
+    parties: [
+      { id: 'bot:Dev bro', name: 'Dev bro', bot: true, heroes: [
+        { ...h('Dev bro', 'monitoring'), kind: 'bot', id: 'demo:bot' },
+        h('WEB-160', 'working', 'Edit', { familiars: [{ id: 'a', role: 'Explore' }, { id: 'b', role: 'Plan' }] }),
+        h('API-42', 'working', 'Bash'),
+        h('DOC-7', 'waiting', null, { ask: '배포해도 될까요? 승인이 필요해요' })
+      ] },
+      { id: 'bot:Log bro', name: 'Log bro', bot: true, heroes: [{ ...h('Log bro', 'done'), kind: 'bot', id: 'demo:Log bro' }] },
+      { id: 'repo:website', name: 'website', bot: false, heroes: [
+        h('Search fix', 'working', 'Grep'), h('Hotfix', 'blocked'), h('Release notes', 'working', 'WebFetch'), h('Done task', 'done'), h('Old branch', 'idle')
+      ] }
+    ]
+  }
+}
+
+if (new URLSearchParams(location.search).has('demo') || typeof orca === 'undefined') {
+  const snap = demo()
+  apply(snap)
+  // mark one as just finished so its victory shows
+  const s = sims.get('demo:Done task')
+  if (s) s.doneAt = Date.now()
+} else {
+  poll()
+}

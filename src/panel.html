@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      :root { color-scheme: dark; }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 10px 10px 0;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+        background: #17131f;
+        color: #ece6d6;
+        font: 12px/1.4 ui-monospace, 'SF Mono', Menlo, 'Apple SD Gothic Neo', monospace;
+      }
+      header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; margin-bottom: 8px; }
+      h1 { margin: 0; font-size: 14px; letter-spacing: 0.04em; color: #ffd76a; text-shadow: 1px 1px 0 #5a3a10; }
+      .stats { color: #a89fb8; }
+      .stats b { color: #ece6d6; font-weight: 600; }
+      .stats .need { color: #ffb43a; }
+      .stats .gold { color: #ffd040; }
+      .tools button {
+        font: inherit; color: #ece6d6; background: #2a2336; border: 2px solid #4a3f5e; padding: 1px 8px; cursor: pointer;
+        box-shadow: inset -2px -2px 0 #1d1828;
+      }
+      .tools button[aria-pressed='true'] { background: #4a3f5e; }
+      main { flex: 1; overflow-y: auto; padding-bottom: 12px; }
+      section { margin-bottom: 14px; }
+      section h2 { margin: 0 0 6px; font-size: 12px; color: #d8c9a8; display: flex; gap: 6px; align-items: baseline; }
+      section h2 small { color: #8a809a; font-weight: normal; }
+      .grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+      .card {
+        background: #221c2c; border: 2px solid #3d3450; cursor: pointer; padding: 3px;
+        box-shadow: inset -2px -2px 0 #15111b, inset 2px 2px 0 #3a3148;
+        transition: border-color 0.2s;
+      }
+      .card:hover { border-color: #7a6a9a; }
+      .card.selected { border-color: #ffd76a; }
+      .card.waiting { border-color: #ffb43a; animation: pulse 1.2s steps(2) infinite; }
+      .card.blocked { border-color: #ff4a4a; animation: pulse 0.6s steps(2) infinite; }
+      .card.asleep canvas { filter: brightness(0.6) saturate(0.6); }
+      @keyframes pulse { 50% { border-color: #3d3450; } }
+      canvas { display: block; width: 100%; height: 108px; image-rendering: pixelated; background: #000; }
+      .meta { display: flex; justify-content: space-between; gap: 6px; margin-top: 3px; }
+      .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .name .crown { color: #ffd040; }
+      .cls { color: #a89fb8; white-space: nowrap; }
+      .line { color: #c8bfd8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
+      .waiting .line { color: #ffc86a; }
+      .blocked .line { color: #ff8a8a; }
+      .card.raid { grid-column: 1 / -1; border-color: #5a7ac8; box-shadow: inset -2px -2px 0 #15111b, inset 2px 2px 0 #3a4a78; }
+      .card.raid.selected { border-color: #ffd76a; }
+      .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+      .chip {
+        font: inherit; font-size: 11px; color: #ece6d6; background: #2a2336; border: 1px solid #4a3f5e; padding: 1px 6px; cursor: pointer;
+        max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .chip small { color: #a89fb8; }
+      .chip.on { border-color: #ffd76a; }
+      .xp { height: 3px; background: #15111b; margin-top: 3px; }
+      .xp i { display: block; height: 100%; background: #6ad0ff; }
+      #detail {
+        border-top: 2px solid #4a3f5e; background: #1f1929; padding: 8px 10px 10px; margin: 0 -10px; display: none;
+        max-height: 45vh; overflow-y: auto;
+      }
+      #detail.open { display: block; }
+      #detail h3 { margin: 0 0 4px; font-size: 13px; color: #ffd76a; display: flex; justify-content: space-between; }
+      #detail h3 button { font: inherit; background: none; border: 0; color: #a89fb8; cursor: pointer; }
+      #detail dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0 0 8px; }
+      #detail dt { color: #8a809a; }
+      #detail dd { margin: 0; word-break: break-word; }
+      #detail .open-btn {
+        font: inherit; color: #1a1420; background: #ffd76a; border: 2px solid #a8803a; padding: 2px 10px; cursor: pointer;
+        box-shadow: inset -2px -2px 0 #c8a040;
+      }
+      #detail .open-btn:disabled { opacity: 0.5; cursor: default; }
+      #detail .note { color: #a89fb8; margin-left: 8px; }
+      .empty { color: #8a809a; padding: 24px 0; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>⚔ Dungeon Guild</h1>
+      <span class="tools"><button id="hide-resting" aria-pressed="false" title="휴식 중인 영웅 숨기기">🔥 휴식 숨김</button></span>
+      <div class="stats" id="stats">길드를 여는 중…</div>
+    </header>
+    <main id="guild"></main>
+    <div id="detail"></div>
+    <script type="module" src="./panel.js"></script>
+  </body>
+</html>

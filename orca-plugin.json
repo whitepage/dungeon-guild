@@ -1,0 +1,18 @@
+{
+  "manifestVersion": 2,
+  "id": "dungeon-guild",
+  "name": "Dungeon Guild for Orca",
+  "version": "0.1.0",
+  "description": "Every Orca bot and agent as a pixel RPG hero: while they work, they fight orcs, skeletons and slimes.",
+  "engines": { "orca": ">=1.4.246" },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      { "id": "guild", "title": "Dungeon Guild", "icon": "flag", "entry": "src/panel.html", "ui": "html" }
+    ]
+  },
+  "capabilities": [],
+  "license": "MIT"
+}
