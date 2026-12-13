@@ -384,7 +384,8 @@ function drawMonster(g, mon, x, y, { frozen = false, bar = true } = {}) {
   const bob = frozen ? 0 : mon.state === 'enter' ? (tick % 4 < 2 ? 0 : 1) : tick % 8 < 4 ? 0 : 1
   let rows = def.rows
   if (mon.type === 'bat' && !frozen && tick % 4 < 2) rows = BAT_UP
-  const dy = def.fly ? y - 12 + Math.round(Math.sin(tick / 3) * 2) : y + bob
+  // Bats are half height: hover at the hero's chest, bobbing a little.
+  const dy = def.fly ? y + 3 + Math.round(Math.sin(tick / 3) * 2) : y + bob
   if (mon.type === 'slime' && !frozen && tick % 6 < 3) {
     // squish
     g.save()
