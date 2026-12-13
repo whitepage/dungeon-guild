@@ -74,8 +74,15 @@ const GEAR = [
   { id: 'charm', icon: '🍀', ko: '행운의 부적', max: 4, base: 20, desc: (l) => `치명타 확률 +${l * 6}%` },
   { id: 'pouch', icon: '💰', ko: '황금 주머니', max: 3, base: 30, desc: (l) => `처치당 골드 +${l}` }
 ]
-const WEAPON_GLOW = ['#ffffff', '#6ad0ff', '#7aff8a', '#ffd040', '#ff6aff']
+const WEAPON_GLOW = ['#eef4ff', '#6ad0ff', '#7aff8a', '#ffd040', '#ff6aff']
 const BOOT_COLORS = [null, '#8a6a3a', '#c8a040', '#ffd040']
+/** Compact gear summary for captions, e.g. ⚔+2 👢1; empty when nothing is bought. */
+function gearBadge(id) {
+  const parts = GEAR.map((item) => [item, gearLv(id, item.id)]).filter(([, l]) => l > 0)
+  if (!parts.length) return ''
+  const w = gearLv(id, 'weapon')
+  return ` <span class="gear"${w ? ` style="color:${WEAPON_GLOW[w - 1]}"` : ''}>${parts.map(([item, l]) => `${item.icon}${item.id === 'weapon' ? '+' : ''}${l}`).join(' ')}</span>`
+}
 const gearOf = (id) => (statOf(id).gear ??= {})
 const gearLv = (id, k) => (id ? gearOf(id)[k] ?? 0 : 0)
 const priceOf = (item, lvl) => Math.round(item.base * 1.8 ** lvl)
@@ -292,7 +299,7 @@ function drawHero(g, hero, x, y, pose, { flash = null, weapon = 'rest', flip = f
   if (BOOT_COLORS[boots]) pal.F = BOOT_COLORS[boots]
   const rows = { stand: HERO_STAND, step: HERO_STEP, sit: HERO_SIT, cheer: HERO_CHEER }[pose] ?? HERO_STAND
   const top = pose === 'sit' ? y + 2 : y
-  if (pose !== 'sit' && pose !== 'cheer') drawWeapon(g, cls.id, x, top, weapon, flip, 'back')
+  if (pose !== 'sit' && pose !== 'cheer') drawWeapon(g, cls.id, x, top, weapon, flip, 'back', gearLv(hero.id, 'weapon'))
   blit(g, art(`hero-${pose}`, rows, pal, flash), x, top, { flip })
   if (cls.id === 'mage' && hero.kind !== 'bot') {
     const hx = flip ? x + 6 : x + 7
@@ -300,80 +307,123 @@ function drawHero(g, hero, x, y, pose, { flash = null, weapon = 'rest', flip = f
     px(g, flash ?? pal.H, flip ? hx : hx + 1, top - 2, 1, 1)
   }
   if (hero.kind === 'bot') blit(g, art('crown', CROWN, CROWN_PAL), x + 5, top - 2)
-  if (pose !== 'sit' && pose !== 'cheer') drawWeapon(g, cls.id, x, top, weapon, flip, 'front')
+  if (pose !== 'sit' && pose !== 'cheer') drawWeapon(g, cls.id, x, top, weapon, flip, 'front', gearLv(hero.id, 'weapon'))
   if (!flash) drawGear(g, hero, x, top, flip)
 }
 
-/** Bought gear shows on the hero: a glint on the weapon, a charm and a gold pouch. */
+/** Bought gear shows on the hero: weapon sparkles, winged boots, a charm, a gold pouch and,
+ *  once a hero is well equipped, a golden glow under its feet. */
 function drawGear(g, hero, x, y, flip) {
   const X = (dx) => (flip ? x + 15 - dx : x + dx)
+  const P = (col, dx, dy, w = 1, h = 1) => px(g, col, flip ? X(dx) - w + 1 : X(dx), y + dy, w, h)
+  const seed = hash(hero.id)
   const w = gearLv(hero.id, 'weapon')
-  if (w > 0 && (tick + hash(hero.id)) % 10 < 6) {
-    const c = WEAPON_GLOW[w - 1]
-    px(g, c, X(14), y + 6, 1, 1)
-    if (w >= 3) px(g, c, X(15), y + 5, 1, 1)
-    if (w >= 5) px(g, c, X(13), y + 5, 1, 1)
+  const boots = gearLv(hero.id, 'boots')
+  const charm = gearLv(hero.id, 'charm')
+  const pouch = gearLv(hero.id, 'pouch')
+  const total = w + boots + charm + pouch
+  // golden ground glow for a well-equipped hero (8+ upgrades), brighter when maxed
+  if (total >= 8) {
+    g.globalAlpha = total >= 15 ? 0.55 : 0.35
+    px(g, '#ffd040', x + 2, y + 16, 12, 1)
+    px(g, '#fff2a0', x + 4, y + 16, 8, 1)
+    g.globalAlpha = 1
   }
-  if (gearLv(hero.id, 'charm') > 0) px(g, '#7aff8a', X(7), y + 8, 1, 1)
-  if (gearLv(hero.id, 'pouch') > 0) px(g, '#ffd040', X(10), y + 11, 1, 1)
+  // weapon sparkles circling the hand, more of them per tier from 3
+  if (w >= 3) {
+    const n = w - 2
+    for (let i = 0; i < n; i++) {
+      const a = (tick + seed) / 4 + (i * Math.PI * 2) / n
+      if ((tick + i * 3 + seed) % 6 < 4) P(WEAPON_GLOW[w - 1], 13 + Math.round(Math.cos(a) * 3), 6 + Math.round(Math.sin(a) * 3))
+    }
+  }
+  // boots: little wings at the heels from level 2, beating at level 3
+  if (boots >= 2) {
+    const up = boots >= 3 && tick % 4 < 2 ? -1 : 0
+    P('#ffffff', 4, 14 + up)
+    P('#ffffff', 8, 14 + up)
+    if (boots >= 3) P('#c8f0ff', 3, 13 + up), P('#c8f0ff', 7, 13 + up)
+  }
+  // charm: a green pendant; from level 3 a clover glint floats around the hero
+  if (charm > 0) {
+    P('#2a6a3a', 6, 7, 2, 1)
+    P(charm >= 2 ? '#b0ff7a' : '#7aff8a', 7, 8)
+    if (charm >= 3) {
+      const a = (tick + seed) / 6
+      if (tick % 8 < 6) px(g, '#7aff8a', x + 8 + Math.round(Math.cos(a) * 9), y + 6 + Math.round(Math.sin(a) * 4), 1, 1)
+    }
+  }
+  // pouch: a gold bag on the belt that glints, and spills a coin now and then at level 3
+  if (pouch > 0) {
+    P('#7a5530', 9, 11, 2, 2)
+    P('#ffd040', pouch >= 2 && tick % 10 < 2 ? 10 : 9, 11)
+    if (pouch >= 3 && (tick + seed) % 24 < 6) P('#ffd040', 11, 13 - ((tick + seed) % 24 < 3 ? 1 : 0))
+  }
 }
 
 /** Weapons are a few strokes from the hand at (12, 9) of the sprite. */
-function drawWeapon(g, cls, x, y, swing, flip, layer) {
+function drawWeapon(g, cls, x, y, swing, flip, layer, tier = 0) {
   const X = (dx) => (flip ? x + 15 - dx : x + dx)
   const p = (col, dx, dy, w = 1, h = 1) => px(g, col, flip ? X(dx) - w + 1 : X(dx), y + dy, w, h)
+  // Upgraded weapons change metal: steel, mithril, emerald, gold, arcane.
+  const M = tier ? WEAPON_GLOW[tier - 1] : '#d8dce6'
+  const long = tier >= 5 ? 2 : 0
   if (cls === 'knight') {
     if (layer === 'back') {
       p('#8b919e', 1, 8, 4, 5)
-      p('#d4a73a', 2, 9, 2, 3)
+      p(tier >= 3 ? M : '#d4a73a', 2, 9, 2, 3)
       return
     }
     if (swing === 'strike') {
-      p('#d8dce6', 13, 9, 8, 1)
-      p('#ffffff', 14, 8, 6, 1)
+      p(M, 13, 9, 8 + long, 1)
+      p('#ffffff', 14, 8, 6 + long, 1)
       p('#d4a73a', 12, 8, 1, 3)
     } else if (swing === 'up') {
-      for (let k = 0; k < 7; k++) p('#d8dce6', 11 - Math.floor(k / 2), 8 - k)
+      for (let k = 0; k < 7 + long; k++) p(M, 11 - Math.floor(k / 2), 8 - k)
       p('#d4a73a', 11, 9, 3, 1)
     } else {
-      p('#d8dce6', 13, 2, 1, 7)
+      p(M, 13, 2 - long, 1, 7 + long)
+      if (tier >= 2) p('#ffffff', 13, 3 - long, 1, 2)
       p('#d4a73a', 12, 9, 3, 1)
       p('#6b4a2a', 13, 10, 1, 2)
     }
   } else if (cls === 'mage') {
     if (layer === 'back') return
     const lean = swing === 'strike' ? 2 : swing === 'up' ? -1 : 0
-    for (let k = 0; k < 14; k++) p('#7a5530', 13 + (k < 5 ? Math.round((lean * (5 - k)) / 5) : 0), 1 + k)
-    const glow = swing === 'strike' ? '#fff2a0' : tick % 4 < 2 ? '#ff7a30' : '#ffa040'
+    for (let k = 0; k < 14; k++) p(tier >= 4 ? '#a8803a' : '#7a5530', 13 + (k < 5 ? Math.round((lean * (5 - k)) / 5) : 0), 1 + k)
+    const glow = swing === 'strike' ? '#fff2a0' : tier ? (tick % 4 < 2 ? M : '#ffffff') : tick % 4 < 2 ? '#ff7a30' : '#ffa040'
     p(glow, 12 + lean, -1, 3, 3)
+    if (tier >= 3) p(M, 11 + lean, 0, 1, 1), p(M, 15 + lean, 0, 1, 1)
   } else if (cls === 'archer') {
     if (layer === 'back') {
       p('#7a5530', 2, 7, 2, 6)
-      p('#d8dce6', 2, 6, 1, 1)
-      p('#d8dce6', 3, 6, 1, 1)
+      p(M, 2, 6, 1, 1)
+      p(M, 3, 6, 1, 1)
       return
     }
-    for (let k = 0; k < 11; k++) p('#8a5a2a', 14 + (k > 2 && k < 8 ? 1 : 0), 4 + k)
+    for (let k = 0; k < 11 + long; k++) p(tier >= 4 ? M : '#8a5a2a', 14 + (k > 2 && k < 8 ? 1 : 0), 4 - Math.floor(long / 2) + k)
     const pull = swing === 'up' ? 2 : 0
-    p('#e8e4d4', 13 - pull, 5, 1, 9)
-    if (swing === 'up') p('#c9ced8', 11, 9, 5, 1)
+    p(tier ? '#ffffff' : '#e8e4d4', 13 - pull, 5, 1, 9)
+    if (swing === 'up') p(M, 11, 9, 5, 1)
   } else if (cls === 'rogue') {
     if (layer === 'back') {
-      if (swing === 'strike') p('#c9ced8', 2, 10, 3, 1)
+      if (swing === 'strike') p(M, 2, 10, 3, 1)
       return
     }
     const reach = swing === 'strike' ? 5 : swing === 'up' ? 0 : 2
-    p('#c9ced8', 13 + reach - 2, 9, 3, 1)
+    p(tier ? M : '#c9ced8', 13 + reach - 2, 9, 3 + Math.min(1, long), 1)
     p('#7a2a3a', 12, 9, 1, 1)
   } else if (cls === 'cleric') {
     if (layer === 'back') return
+    const head = tier ? M : '#d4a73a'
     if (swing === 'strike') {
       p('#7a5530', 13, 9, 4, 1)
-      p('#d4a73a', 17, 8, 3, 3)
+      p(head, 17, 8, 3, 3)
     } else {
       p('#7a5530', 13, 5, 1, 6)
-      p('#d4a73a', 12, 3, 3, 3)
+      p(head, 12, 3, 3, 3)
       p('#fff2a0', 13, 4, 1, 1)
+      if (tier >= 3) p(head, 11, 4, 1, 1), p(head, 15, 4, 1, 1)
     }
   }
 }
@@ -576,9 +626,9 @@ function stepBattle(sim, hero) {
     sim.heroDX = phase >= cycle - 4 ? -1 : 0
     if (phase === 0) {
       if (cls.ranged === 'holy') {
-        sim.fx.push({ pillar: true, x: mon.x + 4, life: 8 })
+        sim.fx.push({ pillar: true, x: mon.x + 4, life: 8, tier: gearLv(hero.id, 'weapon') })
       } else {
-        sim.proj.push({ kind: cls.ranged, x: HERO_X + 15, y: cls.ranged === 'fire' ? 44 : 53, vx: cls.ranged === 'fire' ? 3 : 5 })
+        sim.proj.push({ tier: gearLv(hero.id, 'weapon'), kind: cls.ranged, x: HERO_X + 15, y: cls.ranged === 'fire' ? 44 : 53, vx: cls.ranged === 'fire' ? 3 : 5 })
       }
     }
     if (cls.ranged === 'holy' && phase === 4) {
@@ -647,14 +697,19 @@ function stepParticles(sim) {
 
 function drawFx(g, sim) {
   for (const p of sim.proj) {
+    const M = p.tier ? WEAPON_GLOW[p.tier - 1] : null
     if (p.kind === 'fire') {
-      px(g, '#ff6a2a', p.x - 2, p.y - 1, 4, 3)
-      px(g, '#ffd040', p.x, p.y, 2, 1)
-      px(g, '#ff9a4a', p.x - 4, p.y, 2, 1)
+      // bigger and recolored with each weapon tier from 2
+      const big = p.tier >= 4 ? 1 : 0
+      px(g, p.tier >= 2 ? M : '#ff6a2a', p.x - 2 - big, p.y - 1 - big, 4 + big * 2, 3 + big * 2)
+      px(g, p.tier >= 2 ? '#ffffff' : '#ffd040', p.x, p.y, 2, 1)
+      px(g, p.tier >= 2 ? M : '#ff9a4a', p.x - 4 - big, p.y, 2, 1)
+      if (p.tier >= 3) px(g, M, p.x - 7, p.y, 2, 1)
     } else if (p.kind === 'arrow') {
       px(g, '#c9a46a', p.x - 6, p.y, 6, 1)
-      px(g, '#d8dce6', p.x, p.y - 1, 1, 3)
+      px(g, M ?? '#d8dce6', p.x, p.y - 1, 1, 3)
       px(g, '#ffffff', p.x - 7, p.y - 1, 1, 3)
+      if (p.tier >= 3) px(g, M, p.x - 10, p.y, 3, 1)
     } else {
       px(g, p.color, p.x, p.y, 2, 2)
     }
@@ -662,7 +717,8 @@ function drawFx(g, sim) {
   for (const f of sim.fx) {
     if (f.pillar) {
       g.globalAlpha = f.life / 10
-      px(g, '#fff2a0', f.x, f.top ?? 0, 8, 60)
+      const wide = f.tier >= 4 ? 2 : 0
+      px(g, f.tier >= 2 ? WEAPON_GLOW[f.tier - 1] : '#fff2a0', f.x - wide, f.top ?? 0, 8 + wide * 2, 60)
       px(g, '#ffffff', f.x + 2, f.top ?? 0, 4, 60)
       g.globalAlpha = 1
     } else px(g, f.color, f.x, f.y, 1, 1)
@@ -875,8 +931,8 @@ function stepRaid(r, members, commanders) {
         const phase = m.t % spd
         m.dx = !cls.ranged ? (phase < 2 ? 4 : phase >= spd - 2 ? -1 : 0) : phase >= spd - 3 ? -1 : 0
         if (phase === 0) {
-          if (cls.ranged === 'holy') r.fx.push({ pillar: true, x: boss.x + 10 + rand(-4, 4), life: 8, top: RAID_TOP })
-          else r.proj.push({ from: h.id, kind: cls.ranged || 'slash', x: x + 15, y: y + (cls.ranged === 'fire' ? 0 : 9), vx: cls.ranged === 'fire' ? 3.5 : cls.ranged === 'arrow' ? 5 : 4 })
+          if (cls.ranged === 'holy') r.fx.push({ pillar: true, x: boss.x + 10 + rand(-4, 4), life: 8, top: RAID_TOP, tier: gearLv(h.id, 'weapon') })
+          else r.proj.push({ from: h.id, tier: gearLv(h.id, 'weapon'), kind: cls.ranged || 'slash', x: x + 15, y: y + (cls.ranged === 'fire' ? 0 : 9), vx: cls.ranged === 'fire' ? 3.5 : cls.ranged === 'arrow' ? 5 : 4 })
         }
         if (cls.ranged === 'holy' && phase === 4) {
           const crit = Math.random() < 0.15
@@ -1029,9 +1085,11 @@ function drawRaid(card) {
   }
   for (const p of r.proj) {
     if (p.kind === 'slash') {
+      const M = p.tier ? WEAPON_GLOW[p.tier - 1] : '#d8dce6'
       px(g, '#ffffff', p.x, p.y - 3, 1, 7)
-      px(g, '#d8dce6', p.x - 1, p.y - 4, 1, 2)
-      px(g, '#d8dce6', p.x - 1, p.y + 3, 1, 2)
+      px(g, M, p.x - 1, p.y - 4, 1, 2)
+      px(g, M, p.x - 1, p.y + 3, 1, 2)
+      if (p.tier >= 3) px(g, M, p.x + 1, p.y - 2, 1, 5)
     }
   }
   drawFx(g, { ...r, proj: r.proj.filter((p) => p.kind !== 'slash'), lvlUp: 0 })
@@ -1107,7 +1165,7 @@ function refreshRaidCaption(card) {
     .map((h) => {
       const st = statOf(h.id)
       const what = card.roles.get(h.id) === 'support' ? '🤝 핸드오프 지원' : commanders.includes(h) ? '지휘 중' : h.toolInput ? base(h.toolInput) : h.tool ?? '작전 구상'
-      return `<button class="chip${selected === h.id ? ' on' : ''}" data-id="${esc(h.id)}" title="${esc(h.name)} · ${esc(what)}">${h.kind === 'bot' ? '♛ ' : ''}${esc(h.name)} <small>${h.kind === 'bot' ? '' : `${esc(card.partyOf.get(h.id) ?? '')} · `}${classOf(h).ko} ${levelOf(st.xp)} · ${esc(what)}</small></button>`
+      return `<button class="chip${selected === h.id ? ' on' : ''}" data-id="${esc(h.id)}" title="${esc(h.name)} · ${esc(what)}">${h.kind === 'bot' ? '♛ ' : ''}${esc(h.name)} <small>${h.kind === 'bot' ? '' : `${esc(card.partyOf.get(h.id) ?? '')} · `}${classOf(h).ko} ${levelOf(st.xp)}${gearBadge(h.id)} · ${esc(what)}</small></button>`
     })
     .join('')
   if (card.chipsEl.innerHTML !== html) {
@@ -1127,7 +1185,7 @@ function refreshCaption(card) {
   card.el.className = `card ${hero.state}${selected === hero.id ? ' selected' : ''}`
   card.nameEl.innerHTML = `${hero.kind === 'bot' ? '<span class="crown">♛</span> ' : ''}${esc(hero.name)}`
   card.nameEl.title = hero.name
-  card.clsEl.textContent = `${hero.kind === 'bot' ? '길드장 ' : ''}${cls.ko} Lv.${lvl}`
+  card.clsEl.innerHTML = `${hero.kind === 'bot' ? '길드장 ' : ''}${cls.ko} Lv.${lvl}${gearBadge(hero.id)}`
   const line = captionOf(hero, party, view, sim)
   card.lineEl.textContent = line
   card.lineEl.title = line
