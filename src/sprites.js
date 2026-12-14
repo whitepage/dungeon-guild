@@ -94,23 +94,23 @@ export const HERO_CHEER = [
 
 export const CLASSES = [
   {
-    id: 'knight', ko: '기사', speed: 14, ranged: false,
+    id: 'knight', ko: '기사', en: 'Knight', speed: 14, ranged: false,
     pal: { H: '#c9ced8', h: '#8b919e', A: '#4a6fc4', a: '#33509a', C: '#b8363a', B: '#6b4a2a', L: '#3a3f55', F: '#5a3a22', E: '#1d1b26' }
   },
   {
-    id: 'mage', ko: '마법사', speed: 18, ranged: 'fire',
+    id: 'mage', ko: '마법사', en: 'Mage', speed: 18, ranged: 'fire',
     pal: { H: '#6a3fb5', h: '#4a2a85', A: '#7d4fd0', a: '#5a35a0', C: '#2e2457', B: '#d6a93a', L: '#3a2d5c', F: '#2a2140', E: '#1d1b26' }
   },
   {
-    id: 'archer', ko: '궁수', speed: 16, ranged: 'arrow',
+    id: 'archer', ko: '궁수', en: 'Archer', speed: 16, ranged: 'arrow',
     pal: { H: '#3f8a3a', h: '#2a6227', A: '#5aa04a', a: '#3f7a35', C: '#2f5a2a', B: '#7a5530', L: '#6b5236', F: '#4a3420', E: '#1d1b26' }
   },
   {
-    id: 'rogue', ko: '도적', speed: 9, ranged: false,
+    id: 'rogue', ko: '도적', en: 'Rogue', speed: 9, ranged: false,
     pal: { H: '#3a3346', h: '#25212e', A: '#4d465c', a: '#363042', C: '#7a2a3a', B: '#a07a3a', L: '#2c2836', F: '#1f1b26', E: '#e04050' }
   },
   {
-    id: 'cleric', ko: '성직자', speed: 16, ranged: 'holy',
+    id: 'cleric', ko: '성직자', en: 'Cleric', speed: 16, ranged: 'holy',
     pal: { H: '#f0e2b8', h: '#c9b98a', A: '#f4f0e6', a: '#c9bfa5', C: '#d4a73a', B: '#d4a73a', L: '#b8ae96', F: '#7a6a4a', E: '#1d1b26' }
   }
 ]
@@ -121,7 +121,7 @@ export const SKINS = ['#f2c79a', '#e0a878', '#b87a4a', '#ffdcb8', '#8a5a36']
 
 export const MONSTERS = {
   orc: {
-    ko: '오크', hp: [5, 8],
+    ko: '오크', en: 'Orc', hp: [5, 8],
     rows: [
       '................',
       '......GGGGG.....',
@@ -144,7 +144,7 @@ export const MONSTERS = {
     weapon: 'axe'
   },
   goblin: {
-    ko: '고블린', hp: [3, 5],
+    ko: '고블린', en: 'Goblin', hp: [3, 5],
     rows: [
       '................',
       '................',
@@ -167,7 +167,7 @@ export const MONSTERS = {
     weapon: 'club'
   },
   skeleton: {
-    ko: '스켈레톤', hp: [4, 7],
+    ko: '스켈레톤', en: 'Skeleton', hp: [4, 7],
     rows: [
       '................',
       '......WWWWW.....',
@@ -190,7 +190,7 @@ export const MONSTERS = {
     weapon: 'rusty'
   },
   slime: {
-    ko: '슬라임', hp: [3, 5],
+    ko: '슬라임', en: 'Slime', hp: [3, 5],
     rows: [
       '................',
       '................',
@@ -213,7 +213,7 @@ export const MONSTERS = {
     weapon: null
   },
   bat: {
-    ko: '박쥐', hp: [2, 4], fly: true,
+    ko: '박쥐', en: 'Bat', hp: [2, 4], fly: true,
     rows: [
       '................',
       '................',

@@ -199,7 +199,8 @@ export function worktreeOfPane(paneKey: string, raw: unknown): string | null {
   return null
 }
 
-const FOLDER_NOTE = '폴더 워크스페이스는 아직 바로 열 수 없어요. Orca 사이드바에서 열어 주세요'
+/** Error codes the panel translates. */
+const FOLDER_NOTE = 'folder_workspace'
 
 async function switchTo(input: unknown): Promise<SwitchOutcome> {
   const paneKey = str((input as { paneKey?: unknown } | null)?.paneKey)
@@ -215,7 +216,7 @@ async function switchTo(input: unknown): Promise<SwitchOutcome> {
       }
     }
     const id = worktreeOfPane(paneKey, await runCli(['worktree', 'ps', '--json']))
-    if (!id) return { ok: false, error: '이 에이전트는 더 이상 Orca에 없어요' }
+    if (!id) return { ok: false, error: 'agent_gone' }
     // The Orca CLI cannot activate folder workspaces yet.
     if (id.startsWith('folder:')) return { ok: false, error: FOLDER_NOTE }
     await runCli(['worktree', 'activate', '--worktree', `id:${id}`, '--json'])

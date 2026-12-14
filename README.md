@@ -25,6 +25,8 @@ It reads agent status the same way as [Office Tycoon for Orca](https://github.co
 | done | Opens a treasure chest and shows CLEAR! (30 s), then rests by a campfire at night |
 | idle / asleep | Dozing by the campfire, or asleep in a dark camp |
 
+The panel speaks English and Korean: it follows Orca's UI language, and the **한국어 / EN** button in the header switches it (remembered per panel).
+
 Click a card to see its details and an **Open in Orca** button. Kills, gold and XP are kept in the panel's localStorage.
 
 ## Shop

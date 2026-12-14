@@ -67,12 +67,114 @@ function saveStats() {
 }
 setInterval(() => statsDirty && saveStats(), 5000)
 
+// ---- language: Korean or English, from Orca's UI language until the person picks one ---------
+const LANG_KEY = 'dungeon-guild.lang'
+let lang = (() => {
+  try {
+    const saved = localStorage.getItem(LANG_KEY)
+    if (saved === 'ko' || saved === 'en') return saved
+  } catch {}
+  const ui = (typeof orca !== 'undefined' && orca.locale) || navigator.language || 'en'
+  return String(ui).toLowerCase().startsWith('ko') ? 'ko' : 'en'
+})()
+/** The name of a class, monster, theme or item in the current language. */
+const L = (o) => o[lang] ?? o.ko
+const T = {
+  ko: {
+    planning: '작전 구상',
+    hunting: (m, what) => `⚔ ${m} 토벌 중 · ${what}`,
+    watching: (n) => `👁 파티원 ${n}명을 지켜보는 중`,
+    guarding: '👁 주변을 경계하는 중',
+    waiting: '명령을 기다리고 있어요!',
+    down: '❗ 위기! 해골왕에게 가로막혔어요',
+    questDone: '퀘스트 완료!',
+    sleeping: '💤 여관에서 잠들었어요',
+    dozing: '🔥 모닥불 앞에서 졸고 있어요',
+    resting: '모닥불에서 휴식 중',
+    raidName: (bands, n, cmd, sup) => `⚔ 연합군 · ${bands}개 부대 ${n}명${cmd ? ` + 지휘관 ${cmd}` : ''}${sup ? ` + 지원 ${sup}` : ''}`,
+    bossDown: '🏆 보스 격파!',
+    raidHunting: (m) => `${m} 대장 토벌 중`,
+    handoffSupport: '🤝 핸드오프 지원',
+    commanding: '지휘 중',
+    master: '길드장',
+    alliance: '연합군',
+    expedition: '원정대',
+    party: '파티',
+    members: (n) => `${n}명`,
+    lostContact: (e) => `길드와 연락이 끊겼어요: ${e}`,
+    noHeroes: '아직 모험을 떠난 영웅이 없어요.',
+    stats: (p, h, f, n, k, g) => `파티 <b>${p}</b> · 영웅 <b>${h}</b> · 전투 중 <b>${f}</b> · <span class="need">도움 필요 <b>${n}</b></span> · 처치 <b>${k}</b> · <span class="gold">${g}G</span>`,
+    states: { working: '전투 중', monitoring: '경계 중', waiting: '명령 대기', blocked: '위기', done: '퀘스트 완료', idle: '휴식', asleep: '수면' },
+    rowClass: '직업', rowParty: '소속', rowWhere: '작업터', rowState: '상태', rowQuest: '퀘스트', rowSkill: '스킬', rowAsk: '요청', rowSaid: '마지막 말', rowAllies: '동맹', rowFamiliars: '소환수', rowRecord: '전적',
+    handoff: '핸드오프', message: '메시지',
+    record: (k, g) => `몬스터 ${k}마리 처치 · ${g}G`,
+    close: '닫기',
+    shop: '🛒 상점', owned: '보유', none: '없음',
+    openInOrca: 'Orca에서 열기',
+    botOpenNote: '봇은 Orca 사이드바에서 열어 주세요',
+    moving: '이동하는 중…',
+    workerDown: (e) => `워커가 응답하지 않아요: ${e}`,
+    folder_workspace: '폴더 워크스페이스는 아직 바로 열 수 없어요. Orca 사이드바에서 열어 주세요',
+    agent_gone: '이 에이전트는 더 이상 Orca에 없어요',
+    hideResting: '🔥 휴식 숨김', hideRestingTitle: '휴식 중인 영웅 숨기기',
+    opening: '길드를 여는 중…',
+    langButton: 'EN', langTitle: 'Switch to English',
+    demoAsk: '배포해도 될까요? 승인이 필요해요'
+  },
+  en: {
+    planning: 'planning',
+    hunting: (m, what) => `⚔ Hunting ${/^[AEIOU]/i.test(m) ? 'an' : 'a'} ${m} · ${what}`,
+    watching: (n) => `👁 Watching over ${n} party member${n === 1 ? '' : 's'}`,
+    guarding: '👁 On guard',
+    waiting: 'Waiting for orders!',
+    down: '❗ In trouble! Blocked by the skeleton king',
+    questDone: 'Quest complete!',
+    sleeping: '💤 Asleep at the inn',
+    dozing: '🔥 Dozing by the campfire',
+    resting: 'Resting by the campfire',
+    raidName: (bands, n, cmd, sup) => `⚔ Alliance · ${bands} band${bands === 1 ? '' : 's'}, ${n} hero${n === 1 ? '' : 'es'}${cmd ? ` + ${cmd} commander${cmd === 1 ? '' : 's'}` : ''}${sup ? ` + ${sup} support` : ''}`,
+    bossDown: '🏆 Boss defeated!',
+    raidHunting: (m) => `Hunting the ${m} chief`,
+    handoffSupport: '🤝 Handoff support',
+    commanding: 'commanding',
+    master: 'Guild master',
+    alliance: 'Alliance',
+    expedition: 'expedition',
+    party: 'party',
+    members: (n) => `${n} hero${n === 1 ? '' : 'es'}`,
+    lostContact: (e) => `Lost contact with the guild: ${e}`,
+    noHeroes: 'No heroes have set out yet.',
+    stats: (p, h, f, n, k, g) => `Parties <b>${p}</b> · Heroes <b>${h}</b> · Fighting <b>${f}</b> · <span class="need">Need help <b>${n}</b></span> · Kills <b>${k}</b> · <span class="gold">${g}G</span>`,
+    states: { working: 'Fighting', monitoring: 'On guard', waiting: 'Awaiting orders', blocked: 'In trouble', done: 'Quest complete', idle: 'Resting', asleep: 'Asleep' },
+    rowClass: 'Class', rowParty: 'Party', rowWhere: 'Workspace', rowState: 'State', rowQuest: 'Quest', rowSkill: 'Skill', rowAsk: 'Request', rowSaid: 'Last words', rowAllies: 'Allies', rowFamiliars: 'Familiars', rowRecord: 'Record',
+    handoff: 'handoff', message: 'message',
+    record: (k, g) => `${k} monster${k === 1 ? '' : 's'} slain · ${g}G`,
+    close: 'Close',
+    shop: '🛒 Shop', owned: 'Gold', none: 'none',
+    openInOrca: 'Open in Orca',
+    botOpenNote: 'Open bots from the Orca sidebar',
+    moving: 'Switching…',
+    workerDown: (e) => `The worker is not answering: ${e}`,
+    folder_workspace: "Folder workspaces can't be opened from here yet. Open it from the Orca sidebar",
+    agent_gone: 'This agent is no longer in Orca',
+    hideResting: '🔥 Hide resting', hideRestingTitle: 'Hide heroes who are resting',
+    opening: 'Opening the guild…',
+    langButton: '한국어', langTitle: '한국어로 보기',
+    demoAsk: 'Can I deploy? I need your approval'
+  }
+}
+/** A string in the current language; functions get `args`. */
+const t = (key, ...args) => {
+  const v = T[lang][key] ?? T.ko[key]
+  return typeof v === 'function' ? v(...args) : v
+}
+
 // ---- shop: each hero spends its own gold on upgrades ------------------------------------------
 const GEAR = [
-  { id: 'weapon', icon: '⚔', ko: '무기 강화', max: 5, base: 15, desc: (l) => `공격력 +${l}` },
-  { id: 'boots', icon: '👢', ko: '신속의 장화', max: 3, base: 25, desc: (l) => `공격 속도 +${l * 15}%` },
-  { id: 'charm', icon: '🍀', ko: '행운의 부적', max: 4, base: 20, desc: (l) => `치명타 확률 +${l * 6}%` },
-  { id: 'pouch', icon: '💰', ko: '황금 주머니', max: 3, base: 30, desc: (l) => `처치당 골드 +${l}` }
+  { id: 'weapon', icon: '⚔', ko: '무기 강화', en: 'Weapon', max: 5, base: 15, desc: (l) => (lang === 'en' ? `+${l} damage` : `공격력 +${l}`) },
+  { id: 'boots', icon: '👢', ko: '신속의 장화', en: 'Swift boots', max: 3, base: 25, desc: (l) => (lang === 'en' ? `+${l * 15}% attack speed` : `공격 속도 +${l * 15}%`) },
+  { id: 'charm', icon: '🍀', ko: '행운의 부적', en: 'Lucky charm', max: 4, base: 20, desc: (l) => (lang === 'en' ? `+${l * 6}% crit chance` : `치명타 확률 +${l * 6}%`) },
+  { id: 'pouch', icon: '💰', ko: '황금 주머니', en: 'Gold pouch', max: 3, base: 30, desc: (l) => (lang === 'en' ? `+${l} gold per kill` : `처치당 골드 +${l}`) }
 ]
 const WEAPON_GLOW = ['#eef4ff', '#6ad0ff', '#7aff8a', '#ffd040', '#ff6aff']
 const BOOT_COLORS = [null, '#8a6a3a', '#c8a040', '#ffd040']
@@ -160,11 +262,11 @@ try {
 
 // ---- backgrounds ----------------------------------------------------------------------------
 const THEMES = [
-  { id: 'forest', ko: '숲', sky: ['#8fd0f4', '#a8dcf6', '#c4e8f8'], far: '#7ab87a', near: '#4f8f4a', ground: '#6cbf4a', ground2: '#5aa83e', path: '#c9a46a', path2: '#b08a52' },
-  { id: 'dungeon', ko: '던전', wall: '#3b3548', wall2: '#2e2a3a', mortar: '#25212e', ground: '#4a4458', ground2: '#3d3849', path: '#55506a', path2: '#45405a' },
-  { id: 'cave', ko: '동굴', wall: '#2a1f3d', wall2: '#22182f', mortar: '#1a1226', ground: '#3d2f52', ground2: '#33274a', path: '#47395e', path2: '#3a2e50' },
-  { id: 'desert', ko: '사막', sky: ['#f6c46a', '#f8d68a', '#fae6ae'], far: '#e8b868', near: '#d8a050', ground: '#e8c27a', ground2: '#dab26a', path: '#d4a860', path2: '#c49850' },
-  { id: 'snow', ko: '설원', sky: ['#9cc0e4', '#b4d2ee', '#cce2f6'], far: '#e6eef8', near: '#c8d8ec', ground: '#eef4fa', ground2: '#dce6f2', path: '#c4d4e8', path2: '#b4c6de' }
+  { id: 'forest', ko: '숲', en: 'forest', sky: ['#8fd0f4', '#a8dcf6', '#c4e8f8'], far: '#7ab87a', near: '#4f8f4a', ground: '#6cbf4a', ground2: '#5aa83e', path: '#c9a46a', path2: '#b08a52' },
+  { id: 'dungeon', ko: '던전', en: 'dungeon', wall: '#3b3548', wall2: '#2e2a3a', mortar: '#25212e', ground: '#4a4458', ground2: '#3d3849', path: '#55506a', path2: '#45405a' },
+  { id: 'cave', ko: '동굴', en: 'cave', wall: '#2a1f3d', wall2: '#22182f', mortar: '#1a1226', ground: '#3d2f52', ground2: '#33274a', path: '#47395e', path2: '#3a2e50' },
+  { id: 'desert', ko: '사막', en: 'desert', sky: ['#f6c46a', '#f8d68a', '#fae6ae'], far: '#e8b868', near: '#d8a050', ground: '#e8c27a', ground2: '#dab26a', path: '#d4a860', path2: '#c49850' },
+  { id: 'snow', ko: '설원', en: 'snowfield', sky: ['#9cc0e4', '#b4d2ee', '#cce2f6'], far: '#e6eef8', near: '#c8d8ec', ground: '#eef4fa', ground2: '#dce6f2', path: '#c4d4e8', path2: '#b4c6de' }
 ]
 const themeOf = (party) => THEMES[hash(party.name) % THEMES.length]
 
@@ -1152,18 +1254,18 @@ function captionOf(hero, party, view, sim) {
   switch (view) {
     case 'battle': {
       const mon = MONSTERS[sim.mon?.type ?? monsterFor(hero)]
-      const what = hero.toolInput ? base(hero.toolInput) : hero.tool ?? '작전 구상'
-      return `⚔ ${mon.ko} 토벌 중 · ${what}`
+      const what = hero.toolInput ? base(hero.toolInput) : hero.tool ?? t('planning')
+      return t('hunting', L(mon), what)
     }
     case 'guard': {
       const busy = party.heroes.filter((h) => h !== hero && ['working', 'waiting', 'blocked', 'monitoring'].includes(h.state)).length
-      return hero.kind === 'bot' && busy ? `👁 파티원 ${busy}명을 지켜보는 중` : '👁 주변을 경계하는 중'
+      return hero.kind === 'bot' && busy ? t('watching', busy) : t('guarding')
     }
-    case 'wait': return `❓ ${hero.ask ?? '명령을 기다리고 있어요!'}`
-    case 'down': return '❗ 위기! 해골왕에게 가로막혔어요'
-    case 'victory': return `🏆 ${hero.said ?? '퀘스트 완료!'}`
-    case 'sleep': return '💤 여관에서 잠들었어요'
-    default: return hero.state === 'idle' ? '🔥 모닥불 앞에서 졸고 있어요' : `🔥 ${hero.said ?? '모닥불에서 휴식 중'}`
+    case 'wait': return `❓ ${hero.ask ?? t('waiting')}`
+    case 'down': return t('down')
+    case 'victory': return `🏆 ${hero.said ?? t('questDone')}`
+    case 'sleep': return t('sleeping')
+    default: return hero.state === 'idle' ? t('dozing') : `🔥 ${hero.said ?? t('resting')}`
   }
 }
 
@@ -1199,14 +1301,14 @@ function refreshRaidCaption(card) {
   for (const c of commanders) bands.add(card.partyOf.get(c.id))
   const support = commanders.filter((c) => card.roles.get(c.id) === 'support').length
   const command = commanders.length - support
-  card.nameEl.textContent = `⚔ 연합군 · ${bands.size}개 부대 ${members.length}명${command ? ` + 지휘관 ${command}` : ''}${support ? ` + 지원 ${support}` : ''}`
-  card.clsEl.textContent = r.victory ? '🏆 보스 격파!' : `${boss.ko} 대장 토벌 중`
+  card.nameEl.textContent = t('raidName', bands.size, members.length, command, support)
+  card.clsEl.textContent = r.victory ? t('bossDown') : t('raidHunting', L(boss))
   const people = [...commanders, ...members]
   const html = people
     .map((h) => {
       const st = statOf(h.id)
-      const what = card.roles.get(h.id) === 'support' ? '🤝 핸드오프 지원' : commanders.includes(h) ? '지휘 중' : h.toolInput ? base(h.toolInput) : h.tool ?? '작전 구상'
-      return `<button class="chip${selected === h.id ? ' on' : ''}" data-id="${esc(h.id)}" title="${esc(h.name)} · ${esc(what)}">${h.kind === 'bot' ? '♛ ' : ''}${esc(h.name)} <small>${h.kind === 'bot' ? '' : `${esc(card.partyOf.get(h.id) ?? '')} · `}${classOf(h).ko} ${levelOf(st.xp)}${gearBadge(h.id)} · ${esc(what)}</small></button>`
+      const what = card.roles.get(h.id) === 'support' ? t('handoffSupport') : commanders.includes(h) ? t('commanding') : h.toolInput ? base(h.toolInput) : h.tool ?? t('planning')
+      return `<button class="chip${selected === h.id ? ' on' : ''}" data-id="${esc(h.id)}" title="${esc(h.name)} · ${esc(what)}">${h.kind === 'bot' ? '♛ ' : ''}${esc(h.name)} <small>${h.kind === 'bot' ? '' : `${esc(card.partyOf.get(h.id) ?? '')} · `}${L(classOf(h))} ${levelOf(st.xp)}${gearBadge(h.id)} · ${esc(what)}</small></button>`
     })
     .join('')
   if (card.chipsEl.innerHTML !== html) {
@@ -1226,7 +1328,7 @@ function refreshCaption(card) {
   card.el.className = `card ${hero.state}${selected === hero.id ? ' selected' : ''}`
   card.nameEl.innerHTML = `${hero.kind === 'bot' ? '<span class="crown">♛</span> ' : ''}${esc(hero.name)}`
   card.nameEl.title = hero.name
-  card.clsEl.innerHTML = `${hero.kind === 'bot' ? '길드장 ' : ''}${cls.ko} Lv.${lvl}${gearBadge(hero.id)}`
+  card.clsEl.innerHTML = `${hero.kind === 'bot' ? `${t('master')} ` : ''}${L(cls)} Lv.${lvl}${gearBadge(hero.id)}`
   const line = captionOf(hero, party, view, sim)
   card.lineEl.textContent = line
   card.lineEl.title = line
@@ -1287,7 +1389,7 @@ function apply(snap) {
     seen.add('raid:all')
     refreshCaption(card)
     const section = document.createElement('section')
-    section.innerHTML = `<h2>⚔ 연합군 <small>${[...new Set([...allied, ...supporters].map((a) => a.party.name))].map(esc).join(' · ')}</small></h2><div class="grid"></div>`
+    section.innerHTML = `<h2>⚔ ${t('alliance')} <small>${[...new Set([...allied, ...supporters].map((a) => a.party.name))].map(esc).join(' · ')}</small></h2><div class="grid"></div>`
     section.querySelector('.grid').appendChild(card.el)
     frag.appendChild(section)
   } else raids.delete('all')
@@ -1307,7 +1409,7 @@ function apply(snap) {
     if (!visible.length) continue
     const section = document.createElement('section')
     const theme = themeOf(party)
-    section.innerHTML = `<h2>${party.bot ? '🏰' : '🗺'} ${esc(party.name)} ${party.bot ? '원정대' : '파티'} <small>${theme.ko} · ${party.heroes.length}명</small></h2><div class="grid"></div>`
+    section.innerHTML = `<h2>${party.bot ? '🏰' : '🗺'} ${esc(party.name)} ${party.bot ? t('expedition') : t('party')} <small>${L(theme)} · ${t('members', party.heroes.length)}</small></h2><div class="grid"></div>`
     const grid = section.querySelector('.grid')
     const solo = visible.filter((h) => !inAlliance.has(h.id))
     if (!solo.length) continue
@@ -1324,9 +1426,9 @@ function apply(snap) {
   }
   for (const [id] of cards) if (!seen.has(id)) cards.delete(id)
   guild.replaceChildren(frag)
-  if (!snap.parties.length) guild.innerHTML = `<div class="empty">${snap.error ? `길드와 연락이 끊겼어요: ${esc(snap.error)}` : '아직 모험을 떠난 영웅이 없어요.'}</div>`
+  if (!snap.parties.length) guild.innerHTML = `<div class="empty">${snap.error ? t('lostContact', esc(snap.error)) : t('noHeroes')}</div>`
   const total = Object.values(stats).reduce((a, s) => ({ kills: a.kills + s.kills, gold: a.gold + s.gold }), { kills: 0, gold: 0 })
-  statsEl.innerHTML = `파티 <b>${snap.parties.length}</b> · 영웅 <b>${heroes}</b> · 전투 중 <b>${fighting}</b> · <span class="need">도움 필요 <b>${need}</b></span> · 처치 <b>${total.kills}</b> · <span class="gold">${total.gold}G</span>`
+  statsEl.innerHTML = t('stats', snap.parties.length, heroes, fighting, need, total.kills, total.gold)
   renderDetail()
 }
 
@@ -1341,7 +1443,6 @@ function findHero(id) {
   return null
 }
 
-const STATE_KO = { working: '전투 중', monitoring: '경계 중', waiting: '명령 대기', blocked: '위기', done: '퀘스트 완료', idle: '휴식', asleep: '수면' }
 
 function renderDetail() {
   const found = selected && findHero(selected)
@@ -1354,32 +1455,32 @@ function renderDetail() {
   const st = statOf(hero.id)
   const cls = classOf(hero)
   const rows = [
-    ['직업', `${hero.kind === 'bot' ? '길드장 · ' : ''}${cls.ko} Lv.${levelOf(st.xp)} (XP ${st.xp})`],
-    ['소속', `${party.name} ${party.bot ? '원정대' : '파티'}`],
-    hero.where && ['작업터', hero.where],
-    ['상태', STATE_KO[hero.state] ?? hero.state],
-    hero.task && ['퀘스트', hero.task],
-    hero.tool && ['스킬', `${hero.tool}${hero.toolInput ? ` · ${hero.toolInput}` : ''}`],
-    hero.ask && ['요청', hero.ask],
-    hero.said && ['마지막 말', hero.said],
+    [t('rowClass'), `${hero.kind === 'bot' ? `${t('master')} · ` : ''}${L(cls)} Lv.${levelOf(st.xp)} (XP ${st.xp})`],
+    [t('rowParty'), `${party.name} ${party.bot ? t('expedition') : t('party')}`],
+    hero.where && [t('rowWhere'), hero.where],
+    [t('rowState'), t('states')[hero.state] ?? hero.state],
+    hero.task && [t('rowQuest'), hero.task],
+    hero.tool && [t('rowSkill'), `${hero.tool}${hero.toolInput ? ` · ${hero.toolInput}` : ''}`],
+    hero.ask && [t('rowAsk'), hero.ask],
+    hero.said && [t('rowSaid'), hero.said],
     (() => {
       const tied = links.filter((l) => l.from === hero.id || l.to === hero.id)
       if (!tied.length) return null
       const name = (id) => findHero(id)?.hero.name ?? id.replace(/^bot:/, '')
-      return ['동맹', tied.map((l) => (l.from === hero.id ? `→ ${name(l.to)}` : `← ${name(l.from)}`) + (l.kind === 'handoff' ? ' (핸드오프)' : ' (메시지)')).join(', ')]
+      return [t('rowAllies'), tied.map((l) => (l.from === hero.id ? `→ ${name(l.to)}` : `← ${name(l.from)}`) + ` (${l.kind === 'handoff' ? t('handoff') : t('message')})`).join(', ')]
     })(),
-    hero.familiars?.length && ['소환수', hero.familiars.map((f) => f.role ?? 'agent').join(', ')],
-    ['전적', `몬스터 ${st.kills}마리 처치 · ${st.gold}G`]
+    hero.familiars?.length && [t('rowFamiliars'), hero.familiars.map((f) => f.role ?? 'agent').join(', ')],
+    [t('rowRecord'), t('record', st.kills, st.gold)]
   ].filter(Boolean)
   detail.className = 'open'
-  detail.innerHTML = `<h3><span>${hero.kind === 'bot' ? '♛ ' : ''}${esc(hero.name)}</span><button title="닫기">✕</button></h3><dl>${rows
+  detail.innerHTML = `<h3><span>${hero.kind === 'bot' ? '♛ ' : ''}${esc(hero.name)}</span><button title="${t('close')}">✕</button></h3><dl>${rows
     .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`)
-    .join('')}</dl><div class="shop"><h4>🛒 상점 <small>보유 <b>${st.gold}G</b></small></h4>${GEAR.map((item) => {
+    .join('')}</dl><div class="shop"><h4>${t('shop')} <small>${t('owned')} <b>${st.gold}G</b></small></h4>${GEAR.map((item) => {
     const lvl = gearLv(hero.id, item.id)
     const max = lvl >= item.max
     const price = priceOf(item, lvl)
-    return `<div class="item"><span class="ic">${item.icon}</span><span class="nm">${item.ko} <small>${lvl}/${item.max}</small></span><span class="fx">${lvl ? item.desc(lvl) : '없음'}${max ? '' : ` → ${item.desc(lvl + 1)}`}</span><button class="buy" data-k="${item.id}" ${max || st.gold < price ? 'disabled' : ''}>${max ? 'MAX' : `${price}G`}</button></div>`
-  }).join('')}</div><button class="open-btn" ${hero.paneKey ? '' : 'disabled'}>Orca에서 열기</button><span class="note"></span>`
+    return `<div class="item"><span class="ic">${item.icon}</span><span class="nm">${L(item)} <small>${lvl}/${item.max}</small></span><span class="fx">${lvl ? item.desc(lvl) : t('none')}${max ? '' : ` → ${item.desc(lvl + 1)}`}</span><button class="buy" data-k="${item.id}" ${max || st.gold < price ? 'disabled' : ''}>${max ? 'MAX' : `${price}G`}</button></div>`
+  }).join('')}</div><button class="open-btn" ${hero.paneKey ? '' : 'disabled'}>${t('openInOrca')}</button><span class="note"></span>`
   for (const b of detail.querySelectorAll('.buy')) {
     b.addEventListener('click', (e) => {
       e.stopPropagation()
@@ -1392,13 +1493,14 @@ function renderDetail() {
   detail.querySelector('h3 button').addEventListener('click', () => select(hero.id))
   const btn = detail.querySelector('.open-btn')
   const note = detail.querySelector('.note')
-  if (!hero.paneKey) note.textContent = '봇은 Orca 사이드바에서 열어 주세요'
+  if (!hero.paneKey) note.textContent = t('botOpenNote')
   btn.addEventListener('click', async () => {
     btn.disabled = true
-    note.textContent = '이동하는 중…'
+    note.textContent = t('moving')
     try {
       const out = await orca.plugin.request('guild.switch', { paneKey: hero.paneKey }, { timeoutMs: 20000 })
-      note.textContent = out.ok ? '' : out.error
+      // the worker answers with a code for the cases it knows
+      note.textContent = out.ok ? '' : T[lang][out.error] && typeof T[lang][out.error] === 'string' ? t(out.error) : out.error
     } catch (error) {
       note.textContent = error?.message ?? String(error)
     }
@@ -1412,7 +1514,28 @@ document.addEventListener('keydown', (e) => {
 
 function renderHide() {
   hideBtn.setAttribute('aria-pressed', String(hideResting))
+  hideBtn.textContent = t('hideResting')
+  hideBtn.title = t('hideRestingTitle')
 }
+
+const langBtn = document.getElementById('lang')
+function renderLang() {
+  document.documentElement.lang = lang
+  langBtn.textContent = t('langButton')
+  langBtn.title = t('langTitle')
+  if (!snapshot) statsEl.textContent = t('opening')
+}
+langBtn.addEventListener('click', () => {
+  lang = lang === 'ko' ? 'en' : 'ko'
+  try {
+    localStorage.setItem(LANG_KEY, lang)
+  } catch {}
+  renderLang()
+  renderHide()
+  if (snapshot) apply(snapshot)
+  for (const c of cards.values()) refreshCaption(c)
+})
+renderLang()
 hideBtn.addEventListener('click', () => {
   hideResting = !hideResting
   try {
@@ -1429,7 +1552,7 @@ async function poll() {
     try {
       apply(await orca.plugin.request('guild.snapshot', undefined, { timeoutMs: 15000 }))
     } catch (error) {
-      if (!snapshot) statsEl.textContent = `워커가 응답하지 않아요: ${error?.message ?? error}`
+      if (!snapshot) statsEl.textContent = t('workerDown', error?.message ?? error)
     }
   }
   setTimeout(poll, POLL_MS)
@@ -1460,7 +1583,7 @@ function demo() {
         { ...h('Dev bro', 'monitoring'), kind: 'bot', id: 'demo:bot' },
         h('WEB-160', 'working', 'Edit', { familiars: [{ id: 'a', role: 'Explore' }, { id: 'b', role: 'Plan' }] }),
         h('API-42', 'working', 'Bash'),
-        h('DOC-7', 'waiting', null, { ask: '배포해도 될까요? 승인이 필요해요' })
+        h('DOC-7', 'waiting', null, { ask: t('demoAsk') })
       ] },
       { id: 'bot:Log bro', name: 'Log bro', bot: true, heroes: [{ ...h('Log bro', 'done'), kind: 'bot', id: 'demo:Log bro' }] },
       { id: 'repo:website', name: 'website', bot: false, heroes: [
