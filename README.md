@@ -1,63 +1,67 @@
 # Dungeon Guild for Orca
 
-Orca의 봇과 에이전트가 픽셀 RPG 영웅이 되어, 일하는 동안 오크·스켈레톤·슬라임과 싸웁니다.
-[Office Tycoon for Orca](https://github.com/palulabs/orca-tycoon)와 같은 방식(`orca worktree ps --json`)으로 데이터를 읽습니다.
+**English** · [한국어](README.ko.md)
 
-## 누가 무엇을 하나
+![Dungeon Guild](docs/screenshot-1.png)
 
-- **봇은 길드장(♛)**: 봇마다 원정대가 하나씩 있고, 봇이 만든 워크스페이스의 에이전트가 파티원이 됩니다. 일반 저장소의 에이전트는 저장소 이름의 파티로 묶입니다.
-- **직업**은 이름으로 정해집니다: 기사(검·방패), 마법사(화염구), 궁수(화살), 도적(빠른 연속 공격), 성직자(빛의 기둥). 기사와 도적은 몬스터 앞까지 달려가서 직접 베고 돌아옵니다(연합군 보스전에서도).
-- **몬스터는 사용 중인 도구에 따라**: Edit/Write → 오크, Bash → 스켈레톤, Read/Grep → 슬라임, Web → 박쥐, Task → 고블린.
-- **연합군**: 소속과 상관없이 동시에 작업 중인 영웅이 2명 이상이면 맨 위 연합군 하나로 합쳐져 2배 크기 보스와 싸웁니다. 파티원을 지켜보는 봇은 깃발을 든 지휘관으로 뒤에 섭니다.
-- **핸드오프 동맹**: 다른 세션에서 일을 넘겨받은 기록(`From: ORCA_SESSION_ID:… (handoff)`)이 있으면, 한쪽이 싸우는 동안 다른 쪽도 지원군으로 연합에 들어오고 머리 위로 점선이 이어집니다. 이 관계는 마지막으로 본 뒤 24시간 동안 기억됩니다.
-- **서브에이전트는 소환수**: 영웅 곁을 떠다니며 불꽃을 쏩니다.
+Your Orca bots and agents become pixel RPG heroes: while they work, they fight orcs, skeletons and slimes.
+It reads agent status the same way as [Office Tycoon for Orca](https://github.com/palulabs/orca-tycoon), through `orca worktree ps --json`.
 
-| 상태 | 화면 |
+## Who does what
+
+- **Bots are guild masters (♛)**: each bot leads an expedition, and the agents in the workspaces it created are its party. Agents in ordinary repositories are grouped into a party named after the repository.
+- **Classes** come from the hero's name: knight (sword and shield), mage (fireball), archer (arrows), rogue (fast combos) and cleric (pillar of light). Knights and rogues run up to the monster, strike in person and walk back, in raids too.
+- **The monster depends on the tool in use**: Edit/Write → orc, Bash → skeleton, Read/Grep → slime, Web → bat, Task → goblin.
+- **Alliance**: when two or more heroes are working at the same time, whatever their party, they merge into one alliance at the top and fight a double-size boss. Bots watching their party stand behind as commanders with banners.
+- **Handoff allies**: when an agent picked up work handed off from another session (`From: ORCA_SESSION_ID:… (handoff)`), the other side joins the alliance as support while one of them fights, and a dashed line links them overhead. The link is remembered for 24 hours after it was last seen.
+- **Subagents are familiars**: they float beside their hero and shoot sparks.
+
+| State | On screen |
 | --- | --- |
-| working | 몬스터와 전투, 데미지 숫자, 처치 시 골드·XP, 레벨 업 |
-| monitoring | 좌우를 살피며 경계 |
-| waiting | 몬스터가 멈추고 머리 위에 노란 `?`, 카드 테두리가 깜박임 |
-| blocked | 해골왕에게 쓰러져 붉은 `!` |
-| done | 보물상자를 열고 CLEAR! (30초) → 밤 캠프 모닥불에서 휴식 |
-| idle / asleep | 모닥불 앞에서 졸거나, 불 꺼진 캠프에서 잠 |
+| working | Fighting monsters: damage numbers, gold and XP per kill, level ups |
+| monitoring | Looking left and right, on guard |
+| waiting | The monster freezes, a yellow `?` floats overhead and the card border blinks |
+| blocked | Knocked down by the skeleton king, with a red `!` |
+| done | Opens a treasure chest and shows CLEAR! (30 s), then rests by a campfire at night |
+| idle / asleep | Dozing by the campfire, or asleep in a dark camp |
 
-## 상점
+Click a card to see its details and an **Open in Orca** button. Kills, gold and XP are kept in the panel's localStorage.
 
-카드를 누르면 상세 정보 아래에 **상점**이 열립니다. 영웅마다 자기가 모은 골드로 장비를 업그레이드합니다.
+## Shop
 
-| 아이템 | 최대 | 효과 | 첫 가격 |
+Click a card to open the **shop** under its details. Each hero spends the gold it has earned on its own upgrades.
+
+| Item | Max | Effect | First price |
 | --- | --- | --- | --- |
-| ⚔ 무기 강화 | 5 | 공격력 +1씩, 무기에 빛이 납니다 | 15G |
-| 👢 신속의 장화 | 3 | 공격 속도 +15%씩, 장화 색이 바뀝니다 | 25G |
-| 🍀 행운의 부적 | 4 | 치명타 확률 +6%씩 | 20G |
-| 💰 황금 주머니 | 3 | 처치할 때마다 골드 +1씩 | 30G |
+| ⚔ Weapon | 5 | +1 damage per level | 15G |
+| 👢 Swift boots | 3 | +15% attack speed per level | 25G |
+| 🍀 Lucky charm | 4 | +6% critical chance per level | 20G |
+| 💰 Gold pouch | 3 | +1 gold per kill per level | 30G |
 
-레벨이 오를 때마다 가격은 1.8배가 됩니다. 장비는 혼자 싸울 때와 연합군 보스전 모두에 적용됩니다.
+Each level costs 1.8× the one before. Gear works in solo fights and in alliance boss fights.
 
-산 장비는 화면에도 드러납니다.
+Gear also shows on screen:
 
-- **무기**: 단계마다 금속 색이 바뀝니다(강철 → 미스릴 → 에메랄드 → 황금 → 비전). 화염구, 화살, 빛의 기둥, 베기도 같은 색이 됩니다. 3단계부터 손 주위에 반짝임이 돌고, 5단계에서는 무기가 길어집니다.
-- **장화**: 색이 바뀌고, 2단계부터 뒤꿈치에 날개가 붙습니다. 3단계에서는 날개가 퍼덕입니다.
-- **부적**: 가슴에 초록 펜던트가 걸리고, 3단계부터 클로버 빛이 영웅 주위를 맴돕니다.
-- **주머니**: 허리에 금 주머니가 달리고, 3단계에서는 가끔 동전이 흘러나옵니다.
-- 업그레이드를 8번 이상 하면 발밑에 황금빛이 깔리고, 모두 최대로 올리면 더 밝아집니다.
-- 카드와 연합군 칩에 `⚔+2 👢1`처럼 장비 단계가 표시됩니다.
+- **Weapon**: the metal changes with each tier (steel → mithril → emerald → gold → arcane), and fireballs, arrows, pillars of light and slashes take the same color. From tier 3 sparkles circle the hand; at tier 5 the weapon grows longer.
+- **Boots**: change color, grow wings at the heels from level 2, and the wings flap at level 3.
+- **Charm**: a green pendant on the chest; from level 3 a clover glint circles the hero.
+- **Pouch**: a gold bag on the belt; at level 3 it spills a coin now and then.
+- After 8 or more upgrades the hero stands on a golden glow, brighter when everything is maxed.
+- Cards and alliance chips list gear levels, like `⚔+2 👢1`.
 
-카드를 누르면 상세 정보와 **Orca에서 열기** 버튼이 나옵니다. 처치 수·골드·XP는 패널의 localStorage에 남습니다.
-
-## 개발
+## Development
 
 ```sh
 orca plugin validate .
-orca plugin dev load .            # 출력된 --approve 로 다시 실행
+orca plugin dev load .            # then run again with the printed --approve
 orca plugin open local.dungeon-guild --panel guild
 ```
 
-Orca 없이 애니메이션만 보려면 `src/`를 정적 서버로 띄우고 `panel.html?demo`를 여세요.
+To watch the animation without Orca, serve `src/` with any static server and open `panel.html?demo`.
 
-모든 스프라이트는 `src/sprites.js`에 문자열 픽셀로 그려져 있어 에셋이나 네트워크 요청이 없습니다.
+Every sprite is drawn as string pixels in `src/sprites.js`, so there are no asset files and no network requests.
 
 ## License
 
-[MIT](LICENSE). 워커가 Orca CLI로 에이전트를 읽는 방식은 [Office Tycoon for Orca](https://github.com/palulabs/orca-tycoon)(MIT)를 참고했습니다.
-Dungeon Guild for Orca는 커뮤니티 플러그인이며 Orca나 Stably와 관계가 없습니다.
+[MIT](LICENSE). The way the worker reads agents through the Orca CLI follows [Office Tycoon for Orca](https://github.com/palulabs/orca-tycoon) (MIT).
+Dungeon Guild for Orca is a community plugin and is not affiliated with Orca or Stably.
