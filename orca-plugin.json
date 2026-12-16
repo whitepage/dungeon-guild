@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "dungeon-guild",
   "name": "Dungeon Guild for Orca",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Every Orca bot and agent as a pixel RPG hero: while they work, they fight orcs, skeletons and slimes.",
   "engines": {
     "orca": ">=1.4.246"

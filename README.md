@@ -10,9 +10,9 @@ It reads agent status the same way as [Office Tycoon for Orca](https://github.co
 ## Who does what
 
 - **Bots are guild masters (♛)**: each bot leads an expedition, and the agents in the workspaces it created are its party. Agents in ordinary repositories are grouped into a party named after the repository.
-- **Classes** come from the hero's name: knight (sword and shield), mage (fireball), archer (arrows), rogue (fast combos) and cleric (pillar of light). Knights and rogues run up to the monster, strike in person and walk back, in raids too.
+- **Classes** are handed out as each agent or bot opens, picking whichever class the guild has fewest of, so five heroes are one of each: knight (sword and shield), mage (fireball), archer (arrows), rogue (fast combos) and cleric (pillar of light). A hero keeps its class. Knights and rogues run up to the monster once and keep striking it in person.
 - **The monster depends on the tool in use**: Edit/Write → orc, Bash → skeleton, Read/Grep → slime, Web → bat, Task → goblin.
-- **Alliance**: when two or more heroes are working at the same time, whatever their party, they merge into one alliance at the top and fight a double-size boss. Bots watching their party stand behind as commanders with banners.
+- **Alliance**: when two or more heroes are working at the same time, whatever their party, they merge into one alliance at the top and fight a double-size boss. The whole alliance attacks on one beat: blades fall and arrows fly together. Bots watching their party stand behind as commanders with banners.
 - **Handoff allies**: when an agent picked up work handed off from another session (`From: ORCA_SESSION_ID:… (handoff)`), the other side joins the alliance as support while one of them fights, and a dashed line links them overhead. The link is remembered for 24 hours after it was last seen.
 - **Subagents are familiars**: they float beside their hero and shoot sparks.
 
@@ -23,7 +23,8 @@ It reads agent status the same way as [Office Tycoon for Orca](https://github.co
 | waiting | The monster freezes, a yellow `?` floats overhead and the card border blinks |
 | blocked | Knocked down by the skeleton king, with a red `!` |
 | done | Opens a treasure chest and shows CLEAR! (30 s), then rests by a campfire at night |
-| idle / asleep | Dozing by the campfire, or asleep in a dark camp |
+| idle | Dozing by the campfire |
+| asleep | Checks into the **inn** at the bottom of the panel and sleeps in a bed |
 
 The panel speaks English and Korean: it follows Orca's UI language, and the **한국어 / EN** button in the header switches it (remembered per panel).
 
@@ -36,8 +37,8 @@ Click a card to open the **shop** under its details. Each hero spends the gold i
 | Item | Max | Effect | First price |
 | --- | --- | --- | --- |
 | ⚔ Weapon | 5 | +1 damage per level | 15G |
-| 👢 Swift boots | 3 | +15% attack speed per level | 25G |
-| 🍀 Lucky charm | 4 | +6% critical chance per level | 20G |
+| 🪖 Helmet | 4 | +6% critical chance per level | 20G |
+| 🛡 Armor | 4 | +20% XP per level, and blocks 20% of monster hits per level | 25G |
 | 💰 Gold pouch | 3 | +1 gold per kill per level | 30G |
 
 Each level costs 1.8× the one before. Gear works in solo fights and in alliance boss fights.
@@ -45,11 +46,11 @@ Each level costs 1.8× the one before. Gear works in solo fights and in alliance
 Gear also shows on screen:
 
 - **Weapon**: the metal changes with each tier (steel → mithril → emerald → gold → arcane), and fireballs, arrows, pillars of light and slashes take the same color. From tier 3 sparkles circle the hand; at tier 5 the weapon grows longer.
-- **Boots**: change color, grow wings at the heels from level 2, and the wings flap at level 3.
-- **Charm**: a green pendant on the chest; from level 3 a clover glint circles the hero.
+- **Helmet**: leather cap, iron helm with a brow guard, steel helm with a nose guard and red plume, then a gold winged helm.
+- **Armor**: leather, chain mail, steel plate with shoulder guards, then gold plate with a shine. The class colour stays on the centre stripe.
 - **Pouch**: a gold bag on the belt; at level 3 it spills a coin now and then.
 - After 8 or more upgrades the hero stands on a golden glow, brighter when everything is maxed.
-- Cards and alliance chips list gear levels, like `⚔+2 👢1`.
+- Cards and alliance chips list gear levels, like `⚔+2 🪖1`. Boots and the lucky charm left the shop; anyone who bought them got the gold back.
 
 ## Development
 

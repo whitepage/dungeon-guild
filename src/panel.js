@@ -2,7 +2,7 @@
 // 'guild.snapshot' from `orca worktree ps`; this frame polls it and runs one little battle
 // per hero, drawn at 120x68 and scaled up with crisp pixels.
 import {
-  art, blit, px, text, CLASSES, SKINS, HERO_STAND, HERO_STEP, HERO_SIT, HERO_CHEER,
+  art, blit, px, text, CLASSES, SKINS, HERO_TOP, HERO_STAND, HERO_STEP, HERO_SIT, HERO_CHEER,
   MONSTERS, BAT_UP, KING, CHEST_SHUT, CHEST_OPEN, CHEST_PAL, TENT, TENT_PAL, CROWN, CROWN_PAL
 } from './sprites.js'
 
@@ -43,7 +43,37 @@ function seeded(seed) {
   }
 }
 
-const classOf = (hero) => CLASSES[hash(hero.name) % CLASSES.length]
+// Each hero gets a class when it first shows up: whichever class the heroes on screen have least,
+// so a guild of five is one of each. The choice is remembered per hero.
+const CLASS_KEY = 'dungeon-guild.classes'
+let classMap = {}
+try {
+  classMap = JSON.parse(localStorage.getItem(CLASS_KEY) || '{}') || {}
+} catch {
+  classMap = {}
+}
+function assignClasses(heroes) {
+  const used = Object.fromEntries(CLASSES.map((c) => [c.id, 0]))
+  const fresh = []
+  for (const h of heroes) {
+    if (used[classMap[h.id]] !== undefined) used[classMap[h.id]]++
+    else fresh.push(h)
+  }
+  if (!fresh.length) return
+  for (const h of fresh) {
+    const least = Math.min(...Object.values(used))
+    const pick = CLASSES.filter((c) => used[c.id] === least)
+    const cls = pick[hash(h.id) % pick.length]
+    classMap[h.id] = cls.id
+    used[cls.id]++
+  }
+  try {
+    localStorage.setItem(CLASS_KEY, JSON.stringify(classMap))
+  } catch {
+    // kept for this session only
+  }
+}
+const classOf = (hero) => CLASSES.find((c) => c.id === classMap[hero.id]) ?? CLASSES[hash(hero.name) % CLASSES.length]
 const skinOf = (hero) => SKINS[hash(`${hero.name}#skin`) % SKINS.length]
 
 // ---- saved progress: xp, kills, gold per hero -------------------------------------------------
@@ -89,6 +119,7 @@ const T = {
     down: '❗ 위기! 해골왕에게 가로막혔어요',
     questDone: '퀘스트 완료!',
     sleeping: '💤 여관에서 잠들었어요',
+    inn: '여관', innName: '모험가의 여관', innGuests: (n) => `${n}명 숙박 중`,
     dozing: '🔥 모닥불 앞에서 졸고 있어요',
     resting: '모닥불에서 휴식 중',
     raidName: (bands, n, cmd, sup) => `⚔ 연합군 · ${bands}개 부대 ${n}명${cmd ? ` + 지휘관 ${cmd}` : ''}${sup ? ` + 지원 ${sup}` : ''}`,
@@ -130,6 +161,7 @@ const T = {
     down: '❗ In trouble! Blocked by the skeleton king',
     questDone: 'Quest complete!',
     sleeping: '💤 Asleep at the inn',
+    inn: 'Inn', innName: "Adventurers' Inn", innGuests: (n) => `${n} ${n === 1 ? 'guest' : 'guests'}`,
     dozing: '🔥 Dozing by the campfire',
     resting: 'Resting by the campfire',
     raidName: (bands, n, cmd, sup) => `⚔ Alliance · ${bands} band${bands === 1 ? '' : 's'}, ${n} hero${n === 1 ? '' : 'es'}${cmd ? ` + ${cmd} commander${cmd === 1 ? '' : 's'}` : ''}${sup ? ` + ${sup} support` : ''}`,
@@ -172,12 +204,15 @@ const t = (key, ...args) => {
 // ---- shop: each hero spends its own gold on upgrades ------------------------------------------
 const GEAR = [
   { id: 'weapon', icon: '⚔', ko: '무기 강화', en: 'Weapon', max: 5, base: 15, desc: (l) => (lang === 'en' ? `+${l} damage` : `공격력 +${l}`) },
-  { id: 'boots', icon: '👢', ko: '신속의 장화', en: 'Swift boots', max: 3, base: 25, desc: (l) => (lang === 'en' ? `+${l * 15}% attack speed` : `공격 속도 +${l * 15}%`) },
-  { id: 'charm', icon: '🍀', ko: '행운의 부적', en: 'Lucky charm', max: 4, base: 20, desc: (l) => (lang === 'en' ? `+${l * 6}% crit chance` : `치명타 확률 +${l * 6}%`) },
+  { id: 'helmet', icon: '🪖', ko: '투구', en: 'Helmet', max: 4, base: 20, desc: (l) => (lang === 'en' ? `+${l * 6}% crit chance` : `치명타 확률 +${l * 6}%`) },
+  { id: 'armor', icon: '🛡', ko: '갑옷', en: 'Armor', max: 4, base: 25, desc: (l) => (lang === 'en' ? `+${l * 20}% XP, blocks ${l * 20}% of hits` : `경험치 +${l * 20}%, 공격 ${l * 20}% 막기`) },
   { id: 'pouch', icon: '💰', ko: '황금 주머니', en: 'Gold pouch', max: 3, base: 30, desc: (l) => (lang === 'en' ? `+${l} gold per kill` : `처치당 골드 +${l}`) }
 ]
 const WEAPON_GLOW = ['#eef4ff', '#6ad0ff', '#7aff8a', '#ffd040', '#ff6aff']
-const BOOT_COLORS = [null, '#8a6a3a', '#c8a040', '#ffd040']
+/** Helmet metal [main, shadow] per level: leather, iron, steel, gold. */
+const HELM_COLORS = [null, ['#8a6a3a', '#5a4022'], ['#9aa0ac', '#5a606c'], ['#dce4f0', '#8a94a8'], ['#ffd040', '#b8862a']]
+/** Armor plate per level: leather, chain, steel, gold. The class colour stays on the centre stripe. */
+const ARMOR_COLORS = [null, ['#8a5a32', '#5a3a1e'], ['#8a90a0', '#5a606c'], ['#c8d0de', '#7a8496'], ['#ffd040', '#b8862a']]
 /** Compact gear summary for captions, e.g. ⚔+2 👢1; empty when nothing is bought. */
 function gearBadge(id) {
   const parts = GEAR.map((item) => [item, gearLv(id, item.id)]).filter(([, l]) => l > 0)
@@ -188,30 +223,43 @@ function gearBadge(id) {
 const gearOf = (id) => (statOf(id).gear ??= {})
 const gearLv = (id, k) => (id ? gearOf(id)[k] ?? 0 : 0)
 const priceOf = (item, lvl) => Math.round(item.base * 1.8 ** lvl)
-/** Attack rhythm in frames: boots shave 15% off per level. */
-const speedOf = (id, cls) => Math.max(5, Math.round(cls.speed * (1 - 0.15 * gearLv(id, 'boots'))))
-/** Melee rhythm: run up to the target, strike on arrival, hold a beat, walk back.
- *  Returns the hero's offset this frame, whether this is the striking frame, and the pose. */
-function meleeStep(phase, cycle, dist) {
-  const out = Math.max(2, Math.round(cycle * 0.3))
-  const hold = 2
-  const back = Math.max(1, cycle - out - hold)
-  let dx
-  if (phase < out) dx = (dist * (phase + 1)) / out
-  else if (phase < out + hold) dx = dist
-  else dx = dist * (1 - (phase - out - hold + 1) / back)
-  const moving = phase < out - 1 || phase >= out + hold
-  const swing = phase === out - 1 || phase === out ? 'strike' : phase < out - 1 ? 'up' : 'rest'
-  return { dx: Math.round(Math.max(0, dx)), strike: phase === out - 1, swing, moving }
+/** Attack rhythm in frames. */
+const speedOf = (id, cls) => cls.speed
+/** Melee: run up to the target once, then stand in front of it and keep striking.
+ *  `cur` is where the hero is now; returns its offset this frame, whether it strikes, and the pose. */
+function meleeStance(cur, dist, phase, cycle, extra = -1) {
+  if (cur < dist) {
+    const dx = Math.min(dist, cur + 5)
+    return { dx, strike: false, swing: dx >= dist ? 'up' : 'rest', moving: true }
+  }
+  const on = (p) => phase === p || phase === p + 1
+  const swing = on(0) || on(extra) ? 'strike' : phase >= cycle - 3 ? 'up' : 'rest'
+  return { dx: dist, strike: phase === 0 || phase === extra, swing, moving: false }
 }
-/** Applies a hero's weapon and charm to one hit. */
+/** XP for a kill, with the armor bonus. */
+const xpGain = (id, xp) => Math.round(xp * (1 + 0.2 * gearLv(id, 'armor')))
+/** Armor turns a monster's blow aside now and then. */
+const blocks = (id) => Math.random() < 0.2 * gearLv(id, 'armor')
+/** Applies a hero's weapon and helmet to one hit. */
 function boost(id, dmg, crit) {
   if (!id) return { dmg, crit }
-  if (!crit && Math.random() < 0.06 * gearLv(id, 'charm')) {
+  if (!crit && Math.random() < 0.06 * gearLv(id, 'helmet')) {
     crit = true
     dmg *= 2
   }
   return { dmg: dmg + gearLv(id, 'weapon'), crit }
+}
+// Boots and the charm left the shop: whoever bought them gets the gold back.
+for (const st of Object.values(stats)) {
+  const gear = st.gear
+  if (!gear) continue
+  for (const [key, base] of [['boots', 25], ['charm', 20]]) {
+    for (let l = 0; l < (gear[key] ?? 0); l++) st.gold = (st.gold ?? 0) + Math.round(base * 1.8 ** l)
+    if (key in gear) {
+      delete gear[key]
+      statsDirty = true
+    }
+  }
 }
 function buy(id, key) {
   const item = GEAR.find((g) => g.id === key)
@@ -408,16 +456,24 @@ function ambience(g, theme, night, t, w = W) {
 }
 
 // ---- drawing heroes and monsters --------------------------------------------------------------
-function drawHero(g, hero, x, y, pose, { flash = null, weapon = 'rest', flip = false } = {}) {
+/** A hero's colours: class, skin, and whatever helmet and armor it wears. */
+function heroPal(hero) {
   const cls = classOf(hero)
   const pal = { ...cls.pal, S: skinOf(hero) }
-  const boots = gearLv(hero.id, 'boots')
-  if (BOOT_COLORS[boots]) pal.F = BOOT_COLORS[boots]
+  const helm = HELM_COLORS[gearLv(hero.id, 'helmet')]
+  if (helm) [pal.H, pal.h] = helm
+  const armor = ARMOR_COLORS[gearLv(hero.id, 'armor')]
+  if (armor) [pal.A, pal.a] = [armor[0], cls.pal.A]
+  return pal
+}
+function drawHero(g, hero, x, y, pose, { flash = null, weapon = 'rest', flip = false } = {}) {
+  const cls = classOf(hero)
+  const pal = heroPal(hero)
   const rows = { stand: HERO_STAND, step: HERO_STEP, sit: HERO_SIT, cheer: HERO_CHEER }[pose] ?? HERO_STAND
   const top = pose === 'sit' ? y + 2 : y
   if (pose !== 'sit' && pose !== 'cheer') drawWeapon(g, cls.id, x, top, weapon, flip, 'back', gearLv(hero.id, 'weapon'))
   blit(g, art(`hero-${pose}`, rows, pal, flash), x, top, { flip })
-  if (cls.id === 'mage' && hero.kind !== 'bot') {
+  if (cls.id === 'mage' && hero.kind !== 'bot' && !gearLv(hero.id, 'helmet')) {
     const hx = flip ? x + 6 : x + 7
     px(g, flash ?? pal.H, hx, top - 1, 2, 1)
     px(g, flash ?? pal.H, flip ? hx : hx + 1, top - 2, 1, 1)
@@ -427,17 +483,18 @@ function drawHero(g, hero, x, y, pose, { flash = null, weapon = 'rest', flip = f
   if (!flash) drawGear(g, hero, x, top, flip)
 }
 
-/** Bought gear shows on the hero: weapon sparkles, winged boots, a charm, a gold pouch and,
- *  once a hero is well equipped, a golden glow under its feet. */
+/** Bought gear shows on the hero: a helmet that grows a plume and wings, armor that turns to
+ *  plate with shoulder guards, weapon sparkles, a gold pouch and, once a hero is well equipped,
+ *  a golden glow under its feet. */
 function drawGear(g, hero, x, y, flip) {
   const X = (dx) => (flip ? x + 15 - dx : x + dx)
   const P = (col, dx, dy, w = 1, h = 1) => px(g, col, flip ? X(dx) - w + 1 : X(dx), y + dy, w, h)
   const seed = hash(hero.id)
   const w = gearLv(hero.id, 'weapon')
-  const boots = gearLv(hero.id, 'boots')
-  const charm = gearLv(hero.id, 'charm')
+  const helm = gearLv(hero.id, 'helmet')
+  const armor = gearLv(hero.id, 'armor')
   const pouch = gearLv(hero.id, 'pouch')
-  const total = w + boots + charm + pouch
+  const total = w + helm + armor + pouch
   // golden ground glow for a well-equipped hero (8+ upgrades), brighter when maxed
   if (total >= 8) {
     g.globalAlpha = total >= 15 ? 0.55 : 0.35
@@ -453,20 +510,44 @@ function drawGear(g, hero, x, y, flip) {
       if ((tick + i * 3 + seed) % 6 < 4) P(WEAPON_GLOW[w - 1], 13 + Math.round(Math.cos(a) * 3), 6 + Math.round(Math.sin(a) * 3))
     }
   }
-  // boots: little wings at the heels from level 2, beating at level 3
-  if (boots >= 2) {
-    const up = boots >= 3 && tick % 4 < 2 ? -1 : 0
-    P('#ffffff', 4, 14 + up)
-    P('#ffffff', 8, 14 + up)
-    if (boots >= 3) P('#c8f0ff', 3, 13 + up), P('#c8f0ff', 7, 13 + up)
+  // armor: chain links from level 2, shoulder guards from 3, a shine running down gold plate at 4
+  if (armor >= 2) {
+    const [m, d] = ARMOR_COLORS[armor]
+    if (armor === 2) for (const [dx, dy] of [[5, 8], [9, 8], [6, 9], [10, 9], [5, 10], [9, 10]]) P(d, dx, dy)
+    if (armor >= 3) {
+      P(d, 3, 7, 3, 2)
+      P(m, 3, 7, 3, 1)
+      P(d, 10, 7, 3, 2)
+      P(m, 10, 7, 3, 1)
+      P('#ffffff', 4, 7)
+      P('#ffffff', 11, 7)
+    }
+    if (armor >= 4) {
+      const k = (tick + seed) % 20
+      if (k < 4) P('#fff6c0', 5 + k, 8 + k, 2, 1)
+      P('#ff3a5a', 7, 8)
+    }
   }
-  // charm: a green pendant; from level 3 a clover glint floats around the hero
-  if (charm > 0) {
-    P('#2a6a3a', 6, 7, 2, 1)
-    P(charm >= 2 ? '#b0ff7a' : '#7aff8a', 7, 8)
-    if (charm >= 3) {
-      const a = (tick + seed) / 6
-      if (tick % 8 < 6) px(g, '#7aff8a', x + 8 + Math.round(Math.cos(a) * 9), y + 6 + Math.round(Math.sin(a) * 4), 1, 1)
+  // helmet: a brow guard from level 2, a nose guard and plume at 3, wings at 4
+  if (helm >= 2) {
+    const [m, d] = HELM_COLORS[helm]
+    P(d, 4, 3, 8, 1)
+    P(m, 5, 3, 6, 1)
+    if (helm >= 3) P(d, 9, 4, 1, 2)
+    const plume = helm >= 4 ? '#6ad0ff' : '#d83a3a'
+    if (helm >= 3 && hero.kind !== 'bot') {
+      const sway = tick % 12 < 6 ? 0 : 1
+      P(plume, 6, -1, 3, 1)
+      P(plume, 5 - sway, -2, 3, 1)
+      P(shade(plume, 0.3), 4 - sway, -3, 2, 1)
+    }
+    if (helm >= 4) {
+      const flap = tick % 8 < 4 ? 0 : 1
+      P('#ffffff', 3, 0 - flap, 1, 3)
+      P('#ffffff', 2, -1 - flap, 1, 3)
+      P('#c8f0ff', 1, -1 - flap, 1, 2)
+      P('#ffffff', 12, 1 - flap, 1, 2)
+      P('#ff3a5a', 7, 1)
     }
   }
   // pouch: a gold bag on the belt that glints, and spills a coin now and then at level 3
@@ -717,7 +798,7 @@ function stepBattle(sim, hero) {
       const before = levelOf(st.xp)
       const gold = rand(1, 3) + Math.floor(before / 2) + gearLv(hero.id, 'pouch')
       st.kills++
-      st.xp += mon.max
+      st.xp += xpGain(hero.id, mon.max)
       st.gold += gold
       statsDirty = true
       sim.nums.push({ text: `+${gold}G`, x: mon.x + 2, y: 40, life: 16, color: '#ffd040' })
@@ -736,8 +817,8 @@ function stepBattle(sim, hero) {
   const cycle = speedOf(hero.id, cls)
   const phase = sim.t % cycle
   if (!cls.ranged) {
-    // run up to the monster, hit, and come back
-    const m = meleeStep(phase, cycle, Math.max(0, Math.round(mon.x - 12 - HERO_X)))
+    // run up to the monster once, then stand there and keep hitting
+    const m = meleeStance(sim.heroDX, Math.max(0, Math.round(mon.x - 12 - HERO_X)), phase, cycle)
     sim.heroDX = m.dx
     sim.swing = m.swing
     sim.moving = m.moving
@@ -773,8 +854,13 @@ function stepBattle(sim, hero) {
   if (mon.lunge > 0) {
     mon.lunge--
     if (mon.lunge === 3) {
-      sim.heroHit = 3
-      burst(sim, HERO_X + 12, 50, ['#ff6a6a'], 3)
+      if (blocks(hero.id)) {
+        sim.nums.push({ text: 'BLOCK', x: HERO_X + sim.heroDX + 2, y: 36, life: 10, color: '#c8d0de' })
+        burst(sim, HERO_X + sim.heroDX + 14, 50, ['#ffffff', '#c8d0de'], 4)
+      } else {
+        sim.heroHit = 3
+        burst(sim, HERO_X + sim.heroDX + 12, 50, ['#ff6a6a'], 3)
+      }
     }
   }
 }
@@ -882,7 +968,7 @@ function drawScene(card) {
     const phase = sim.t % cycle
     const fighting = sim.mon && sim.mon.state === 'fight'
     const swing = !fighting ? 'rest' : cls.ranged ? (phase >= cycle - 4 ? 'up' : phase < 2 ? 'strike' : 'rest') : sim.swing ?? 'rest'
-    const walking = !sim.mon || sim.mon.state === 'enter' || (fighting && !cls.ranged && sim.moving)
+    const walking = !sim.mon || sim.mon.state === 'enter' || (fighting && !cls.ranged && sim.moving) || (!fighting && sim.heroDX > 0)
     const pose = walking && tick % 6 < 3 ? 'step' : 'stand'
     drawHero(g, hero, HERO_X + sim.heroDX - (sim.heroHit > 0 ? 2 : 0), heroY + (tick % 12 < 6 && !walking ? 0 : 0), pose, {
       weapon: swing,
@@ -963,6 +1049,8 @@ const raids = new Map()
 /** Logical width of a raid scene for this many heroes (commanders included). */
 const raidWidth = (n) => 104 + 20 * n
 const RAID_TOP = 14
+/** Frames between the alliance's shared attacks. */
+const RAID_BEAT = 14
 const RAID_H = 54
 
 function raidOf(party) {
@@ -1016,12 +1104,18 @@ function stepRaid(r, members, commanders) {
       r.boss = { type, hp, max: hp, x: w + 4, state: 'enter', t: 0, flash: 0, kx: 0, lunge: 0, atkIn: rand(24, 36) }
     }
     for (const m of r.members.values()) {
-      m.dx = 0
+      m.dx = Math.max(0, m.dx - 6)
+      m.moving = m.dx > 0
       m.swing = 'rest'
     }
   } else {
     if (boss.flash > 0) boss.flash--
     if (boss.kx > 0) boss.kx--
+    if (boss.state !== 'fight') for (const m of r.members.values()) {
+      m.dx = Math.max(0, m.dx - 6)
+      m.moving = m.dx > 0
+      m.swing = 'rest'
+    }
     if (boss.state === 'enter') {
       boss.x -= Math.max(1.5, (boss.x - r.stand) / 14)
       if (boss.x <= r.stand) {
@@ -1038,7 +1132,7 @@ function stepRaid(r, members, commanders) {
           const before = levelOf(st.xp)
           const gold = rand(2, 4) + Math.floor(before / 2) + gearLv(h.id, 'pouch')
           st.kills++
-          st.xp += share
+          st.xp += xpGain(h.id, share)
           st.gold += gold
           const { x, y } = raidSpot(i, commanders)
           r.nums.push({ text: `+${gold}G`, x: x - 1, y: y - 8, life: 18, color: '#ffd040' })
@@ -1050,26 +1144,27 @@ function stepRaid(r, members, commanders) {
         r.spawnIn = rand(14, 22)
       }
     } else {
-      // everyone attacks on their own rhythm
+      // the whole alliance attacks on one beat: blades fall and arrows fly together
+      const phase = r.t % RAID_BEAT
+      let rank = 0
       members.forEach((h, i) => {
         const m = r.members.get(h.id)
         const cls = classOf(h)
         const { x, y } = raidSpot(i, commanders)
         m.t++
-        const spd = speedOf(h.id, cls)
-        const phase = m.t % spd
+        m.phase = phase
         if (!cls.ranged) {
-          // melee heroes charge the boss and strike in person
-          const ms = meleeStep(phase, spd, Math.max(0, Math.round(boss.x - x - 8)))
+          // melee heroes line up in front of the boss and keep hitting it there
+          const target = Math.max(0, Math.round(boss.x - 10 - x - (rank++ % 4) * 5))
+          const ms = meleeStance(m.dx, target, phase, RAID_BEAT, cls.id === 'rogue' ? 7 : -1)
           m.dx = ms.dx
           m.swing = ms.swing
           m.moving = ms.moving
           if (ms.strike) {
             const crit = Math.random() < 0.12
             raidHit(r, rand(1, 2) * (crit ? 2 : 1), crit, x + ms.dx + 16, h.id)
-            if (cls.id === 'rogue' && Math.random() < 0.4) setTimeout(() => raidHit(r, 1, false, x + ms.dx + 16, h.id), 120)
           }
-        } else m.dx = phase >= spd - 3 ? -1 : 0
+        } else m.dx = phase >= RAID_BEAT - 3 ? -1 : 0
         if (phase === 0 && cls.ranged) {
           if (cls.ranged === 'holy') r.fx.push({ pillar: true, x: boss.x + 10 + rand(-4, 4), life: 8, top: RAID_TOP, tier: gearLv(h.id, 'weapon') })
           else r.proj.push({ from: h.id, tier: gearLv(h.id, 'weapon'), kind: cls.ranged, x: x + 15, y: y + (cls.ranged === 'fire' ? 0 : 9), vx: cls.ranged === 'fire' ? 3.5 : cls.ranged === 'arrow' ? 5 : 4 })
@@ -1102,7 +1197,11 @@ function stepRaid(r, members, commanders) {
     r.wave.x -= 3
     members.forEach((h, i) => {
       const { x } = raidSpot(i, commanders)
-      if (Math.abs(r.wave.x - (x + 8)) < 2) r.members.get(h.id).hit = 3
+      const m = r.members.get(h.id)
+      if (Math.abs(r.wave.x - (x + m.dx + 8)) < 2) {
+        if (blocks(h.id)) r.nums.push({ text: 'BLOCK', x: x + m.dx, y: FEET - 26, life: 10, color: '#c8d0de' })
+        else m.hit = 3
+      }
     })
     if (r.wave.x < 0) r.wave = null
   }
@@ -1193,11 +1292,10 @@ function drawRaid(card) {
     const m = r.members.get(h.id) ?? { dx: 0, hit: 0, t: 0 }
     const { x, y } = raidSpot(i, commanders)
     const cls = classOf(h)
-    const spd = speedOf(h.id, cls)
-    const phase = m.t % spd
+    const phase = m.phase ?? 0
     const fighting = boss && boss.state === 'fight'
-    const swing = r.victory ? 'up' : !fighting ? 'rest' : !cls.ranged ? m.swing ?? 'rest' : phase < 2 ? 'strike' : phase >= spd - 3 ? 'up' : 'rest'
-    const running = !boss || boss.state === 'enter' || (fighting && !cls.ranged && m.moving)
+    const swing = r.victory ? 'up' : !fighting ? 'rest' : !cls.ranged ? m.swing ?? 'rest' : phase < 2 ? 'strike' : phase >= RAID_BEAT - 3 ? 'up' : 'rest'
+    const running = !boss || boss.state === 'enter' || m.moving
     const pose = r.victory ? (tick % 8 < 4 ? 'cheer' : 'stand') : running ? (tick % 6 < 3 ? 'step' : 'stand') : 'stand'
     const jump = r.victory ? Math.max(0, Math.round(Math.sin((tick + i * 2) / 2) * 3)) : 0
     drawHero(g, h, x + m.dx - (m.hit > 0 ? 2 : 0), y - jump, pose, { weapon: swing, flash: m.hit > 1 ? '#ff8080' : null })
@@ -1238,6 +1336,64 @@ function drawRaid(card) {
   drawFx(g, { ...r, proj: r.proj.filter((p) => p.kind !== 'slash'), lvlUp: 0 })
   if (r.victory > 0) text(g, 'VICTORY', Math.round((r.stand ?? w - 42) / 2) + 6, RAID_TOP + 3, '#ffd040')
   else text(g, `ALLIANCE ${members.length}`, 4, RAID_TOP + 3, '#6ad0ff')
+}
+
+// ---- the inn: sleeping heroes tucked into a row of beds ----------------------------------------
+const BED_W = 26
+function drawInn(card) {
+  const { g, members } = card
+  const w = fitWidth(card.canvas, 44 + BED_W * members.length)
+  if (card.canvas.width !== w) {
+    card.canvas.width = w
+    g.imageSmoothingEnabled = false
+  }
+  g.setTransform(1, 0, 0, 1, 0, -RAID_TOP)
+  const top = RAID_TOP
+  // timber wall, plank floor
+  px(g, '#3e2a1e', 0, top, w, FEET - top)
+  for (let y = top + 5; y < FEET; y += 7) px(g, '#2e1e14', 0, y, w, 1)
+  for (let x = 9; x < w; x += 23) px(g, '#2e1e14', x, top, 1, FEET - top)
+  px(g, '#6a4a2a', 0, FEET, w, RAID_H)
+  for (let x = 0; x < w; x += 11) px(g, '#4a321c', x, FEET + 1, 1, RAID_H)
+  px(g, '#8a6a3a', 0, FEET, w, 1)
+  // a night window with the moon, a lantern and a sign
+  px(g, '#1e140c', 4, top + 6, 20, 16)
+  px(g, '#1a2450', 5, top + 7, 18, 14)
+  px(g, '#f4f0c8', 15, top + 9, 4, 4)
+  px(g, '#1a2450', 17, top + 9, 2, 2)
+  for (let i = 0; i < 3; i++) if ((tick + i * 7) % 20 < 14) px(g, '#e8eeff', 7 + i * 4, top + 14 + (i % 2) * 3, 1, 1)
+  px(g, '#1e140c', 13, top + 7, 1, 14)
+  px(g, '#1e140c', 5, top + 13, 18, 1)
+  const lx = w - 14
+  px(g, '#1e140c', lx + 2, top, 1, 6)
+  px(g, '#1e140c', lx, top + 6, 5, 7)
+  px(g, tick % 10 < 6 ? '#ffd040' : '#ffb030', lx + 1, top + 7, 3, 5)
+  g.globalAlpha = 0.12
+  px(g, '#ffd040', lx - 8, top + 2, 21, 20)
+  g.globalAlpha = 1
+  text(g, 'INN', 30, top + 3, '#ffd76a')
+  // the beds
+  members.forEach((h, i) => {
+    const bx = 30 + i * BED_W
+    const cls = classOf(h)
+    const pal = heroPal(h)
+    px(g, '#5a3a1e', bx, FEET - 16, 3, 16)
+    px(g, '#7a5230', bx, FEET - 8, BED_W - 3, 5)
+    px(g, '#5a3a1e', bx + BED_W - 5, FEET - 11, 2, 11)
+    px(g, '#f4f0e6', bx + 3, FEET - 12, 8, 4)
+    // the sleeper's head on the pillow, eyes shut
+    const head = art(`head-asleep`, HERO_TOP.slice(0, 7), { ...pal, E: shade(pal.S, -0.45) })
+    blit(g, head, bx - 1, FEET - 18)
+    if (h.kind === 'bot') blit(g, art('crown', CROWN, CROWN_PAL), bx + 4, FEET - 20)
+    // blanket in the class colour, gently rising and falling
+    const breathe = (tick + i * 5) % 16 < 8 ? 0 : 1
+    px(g, cls.pal.A, bx + 9, FEET - 12 + breathe, BED_W - 14, 5 - breathe)
+    px(g, cls.pal.a, bx + 9, FEET - 12 + breathe, BED_W - 14, 1)
+    px(g, '#f4f0e6', bx + 9, FEET - 12 + breathe, 2, 5 - breathe)
+    if (selected === h.id) px(g, '#ffd76a', bx + 2, FEET + 2, BED_W - 4, 1)
+    const z = Math.floor((tick + i * 4) / 5) % 3
+    text(g, 'Z', bx + 10 + z * 2, FEET - 22 - z * 4, '#c8d4ff')
+  })
 }
 
 // ---- DOM: cards, captions, details ------------------------------------------------------------
@@ -1317,7 +1473,32 @@ function refreshRaidCaption(card) {
   }
 }
 
+function makeInnCard() {
+  const el = document.createElement('div')
+  el.className = 'card raid inn'
+  el.innerHTML = '<canvas width="144" height="54"></canvas><div class="meta"><span class="name"></span><span class="cls"></span></div><div class="chips"></div>'
+  const canvas = el.querySelector('canvas')
+  const g = canvas.getContext('2d')
+  g.imageSmoothingEnabled = false
+  return { inn: true, el, g, canvas, members: [], partyOf: new Map(), nameEl: el.querySelector('.name'), clsEl: el.querySelector('.cls'), chipsEl: el.querySelector('.chips') }
+}
+
+function refreshInnCaption(card) {
+  const on = card.members.some((h) => h.id === selected)
+  card.el.className = `card raid inn${on ? ' selected' : ''}`
+  card.nameEl.textContent = t('innName')
+  card.clsEl.textContent = t('sleeping')
+  const html = card.members
+    .map((h) => `<button class="chip${selected === h.id ? ' on' : ''}" data-id="${esc(h.id)}" title="${esc(h.name)}">${h.kind === 'bot' ? '♛ ' : ''}${esc(h.name)} <small>${esc(card.partyOf.get(h.id) ?? '')} · ${L(classOf(h))} ${levelOf(statOf(h.id).xp)}${gearBadge(h.id)}</small></button>`)
+    .join('')
+  if (card.chipsEl.innerHTML !== html) {
+    card.chipsEl.innerHTML = html
+    for (const b of card.chipsEl.querySelectorAll('.chip')) b.addEventListener('click', () => select(b.dataset.id))
+  }
+}
+
 function refreshCaption(card) {
+  if (card.inn) return refreshInnCaption(card)
   if (card.raid) return refreshRaidCaption(card)
   const { hero, party } = card
   const sim = simOf(hero)
@@ -1339,6 +1520,7 @@ const RESTING = new Set(['done', 'idle', 'asleep'])
 
 function apply(snap) {
   snapshot = snap
+  assignClasses(snap.parties.flatMap((p) => p.heroes))
   const seen = new Set()
   const frag = document.createDocumentFragment()
   let heroes = 0
@@ -1411,7 +1593,7 @@ function apply(snap) {
     const theme = themeOf(party)
     section.innerHTML = `<h2>${party.bot ? '🏰' : '🗺'} ${esc(party.name)} ${party.bot ? t('expedition') : t('party')} <small>${L(theme)} · ${t('members', party.heroes.length)}</small></h2><div class="grid"></div>`
     const grid = section.querySelector('.grid')
-    const solo = visible.filter((h) => !inAlliance.has(h.id))
+    const solo = visible.filter((h) => !inAlliance.has(h.id) && h.state !== 'asleep')
     if (!solo.length) continue
     for (const hero of solo) {
       seen.add(hero.id)
@@ -1422,6 +1604,20 @@ function apply(snap) {
       refreshCaption(card)
       grid.appendChild(card.el)
     }
+    frag.appendChild(section)
+  }
+  // whoever is asleep checks into the inn at the bottom
+  const sleepers = hideResting ? [] : snap.parties.flatMap((p) => p.heroes.filter((h) => h.state === 'asleep').map((h) => ({ h, party: p })))
+  if (sleepers.length) {
+    let card = cards.get('inn')
+    if (!card) cards.set('inn', (card = makeInnCard()))
+    card.members = sleepers.map((a) => a.h)
+    card.partyOf = new Map(sleepers.map((a) => [a.h.id, a.party.name]))
+    seen.add('inn')
+    refreshCaption(card)
+    const section = document.createElement('section')
+    section.innerHTML = `<h2>🛏 ${t('inn')} <small>${t('innGuests', sleepers.length)}</small></h2><div class="grid"></div>`
+    section.querySelector('.grid').appendChild(card.el)
     frag.appendChild(section)
   }
   for (const [id] of cards) if (!seen.has(id)) cards.delete(id)
@@ -1563,7 +1759,8 @@ setInterval(() => {
   tick++
   for (const card of cards.values()) {
     if (!card.el.isConnected) continue
-    if (card.raid) drawRaid(card)
+    if (card.inn) drawInn(card)
+    else if (card.raid) drawRaid(card)
     else drawScene(card)
     if (tick % FPS === 0) refreshCaption(card)
   }
@@ -1587,7 +1784,7 @@ function demo() {
       ] },
       { id: 'bot:Log bro', name: 'Log bro', bot: true, heroes: [{ ...h('Log bro', 'done'), kind: 'bot', id: 'demo:Log bro' }] },
       { id: 'repo:website', name: 'website', bot: false, heroes: [
-        h('Search fix', 'working', 'Grep'), h('Hotfix', 'blocked'), h('Release notes', 'working', 'WebFetch'), h('Done task', 'done'), h('Old branch', 'idle')
+        h('Search fix', 'working', 'Grep'), h('Hotfix', 'blocked'), h('Release notes', 'working', 'WebFetch'), h('Done task', 'done'), h('Old branch', 'idle'), h('Night build', 'asleep'), h('Spike', 'asleep')
       ] }
     ]
   }

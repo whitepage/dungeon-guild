@@ -54,7 +54,7 @@ export const px = (ctx, color, x, y, w = 1, h = 1) => {
 // 16x16, facing right. H hair/helmet, h its shade, S skin, E eye, A tunic/armor, a its shade,
 // C cape, B belt, L legs, F boots.
 
-const HERO_TOP = [
+export const HERO_TOP = [
   '.....HHHHH......',
   '....HHHHHHH.....',
   '....HhHHHHHH....',
