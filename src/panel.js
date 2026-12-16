@@ -510,44 +510,87 @@ function drawGear(g, hero, x, y, flip) {
       if ((tick + i * 3 + seed) % 6 < 4) P(WEAPON_GLOW[w - 1], 13 + Math.round(Math.cos(a) * 3), 6 + Math.round(Math.sin(a) * 3))
     }
   }
-  // armor: chain links from level 2, shoulder guards from 3, a shine running down gold plate at 4
-  if (armor >= 2) {
+  // armor: each level reshapes the body
+  //   1 leather: a strap across the chest with a buckle
+  //   2 chain: mail rings, a mail sleeve and a fringe below the belt
+  //   3 steel plate: big round shoulder guards, a gauntlet and a shine on the breastplate
+  //   4 gold plate: spiked shoulder guards, thigh plates, a gem and a shine running down
+  if (armor >= 1) {
     const [m, d] = ARMOR_COLORS[armor]
-    if (armor === 2) for (const [dx, dy] of [[5, 8], [9, 8], [6, 9], [10, 9], [5, 10], [9, 10]]) P(d, dx, dy)
-    if (armor >= 3) {
-      P(d, 3, 7, 3, 2)
-      P(m, 3, 7, 3, 1)
-      P(d, 10, 7, 3, 2)
-      P(m, 10, 7, 3, 1)
-      P('#ffffff', 4, 7)
-      P('#ffffff', 11, 7)
+    if (armor === 1) {
+      for (const [dx, dy] of [[5, 7], [6, 8], [7, 9], [8, 10]]) P('#4a2e16', dx, dy)
+      P('#d4a73a', 7, 9)
     }
-    if (armor >= 4) {
-      const k = (tick + seed) % 20
-      if (k < 4) P('#fff6c0', 5 + k, 8 + k, 2, 1)
-      P('#ff3a5a', 7, 8)
+    if (armor === 2) {
+      for (const [dx, dy] of [[5, 8], [9, 8], [6, 9], [10, 9], [5, 10], [9, 10], [11, 8]]) P(d, dx, dy)
+      P(m, 12, 9)
+      P(d, 5, 12, 1, 1), P(d, 7, 12, 1, 1), P(d, 9, 12, 1, 1)
+    }
+    if (armor >= 3) {
+      const sh = armor >= 4 ? '#fff6c0' : '#ffffff'
+      // back shoulder, then the front one, rounded and overhanging the arm
+      P(d, 3, 7, 3, 2)
+      P(m, 4, 6, 2, 1)
+      P(d, 9, 7, 4, 3)
+      P(m, 10, 6, 3, 1)
+      P(m, 9, 7, 4, 1)
+      P(sh, 11, 6)
+      P(d, 12, 9)
+      P(sh, 6, 8, 1, 2)
+      if (armor >= 4) {
+        P(m, 11, 5), P(m, 12, 4), P(m, 4, 5), P(m, 4, 4)
+        P(d, 4, 12, 3, 1), P(d, 8, 12, 3, 1)
+        P('#ff3a5a', 7, 9)
+        const k = (tick + seed) % 20
+        if (k < 4) P('#fff6c0', 5 + k, 8 + k, 2, 1)
+      }
     }
   }
-  // helmet: a brow guard from level 2, a nose guard and plume at 3, wings at 4
-  if (helm >= 2) {
+  // helmet: each level is a different helm
+  //   1 leather cap with a brim and an ear flap
+  //   2 iron helm: a taller dome, a riveted band and a nose guard
+  //   3 steel great helm: a closed visor with an eye slit, and a plume flowing back
+  //   4 gold horned helm: two curling horns, a crest and a gem
+  if (helm >= 1) {
     const [m, d] = HELM_COLORS[helm]
-    P(d, 4, 3, 8, 1)
-    P(m, 5, 3, 6, 1)
-    if (helm >= 3) P(d, 9, 4, 1, 2)
-    const plume = helm >= 4 ? '#6ad0ff' : '#d83a3a'
-    if (helm >= 3 && hero.kind !== 'bot') {
-      const sway = tick % 12 < 6 ? 0 : 1
-      P(plume, 6, -1, 3, 1)
-      P(plume, 5 - sway, -2, 3, 1)
-      P(shade(plume, 0.3), 4 - sway, -3, 2, 1)
+    const crown = hero.kind === 'bot'
+    if (helm === 1) {
+      P(d, 10, 2, 3, 1)
+      P(d, 4, 3, 1, 2)
+      P(shade(m, 0.25), 6, 1, 4, 1)
+    }
+    if (helm === 2) {
+      if (!crown) P(m, 6, -1, 4, 1)
+      P(d, 4, 2, 8, 1)
+      P('#ffffff', 5, 2), P('#ffffff', 8, 2), P('#ffffff', 11, 2)
+      P(m, 4, 3, 1, 2)
+      P(d, 11, 3, 1, 2)
+    }
+    if (helm === 3) {
+      P(m, 4, 3, 8, 3)
+      P(d, 4, 5, 8, 1)
+      P('#120e18', 7, 4, 5, 1)
+      if (tick % 24 < 20) P('#ffffff', 10, 4)
+      P(d, 10, 5), P(d, 8, 5)
+      if (!crown) {
+        P(d, 7, -1, 3, 1)
+        const sway = tick % 12 < 6 ? 0 : 1
+        P('#d83a3a', 6, -2, 3, 1)
+        P('#d83a3a', 3 - sway, -1, 4, 1)
+        P('#a82a2a', 2 - sway, 0, 2, 1)
+        P('#a82a2a', 2 - sway, 1, 1, 1)
+      }
     }
     if (helm >= 4) {
-      const flap = tick % 8 < 4 ? 0 : 1
-      P('#ffffff', 3, 0 - flap, 1, 3)
-      P('#ffffff', 2, -1 - flap, 1, 3)
-      P('#c8f0ff', 1, -1 - flap, 1, 2)
-      P('#ffffff', 12, 1 - flap, 1, 2)
-      P('#ff3a5a', 7, 1)
+      P(d, 4, 2, 8, 1)
+      P(m, 4, 3, 1, 3)
+      P(d, 11, 3, 1, 1)
+      // horns: one at the back, one at the front, curling up
+      const horn = '#f4ecd0'
+      P(horn, 3, 1), P(horn, 2, 0), P(horn, 2, -1), P(horn, 3, -2)
+      P(horn, 12, 1), P(horn, 13, 0), P(horn, 13, -1), P(horn, 12, -2)
+      if (!crown) P(m, 7, -1, 2, 1), P(m, 7, -2, 1, 1), P(shade(m, 0.4), 8, -1)
+      P(tick % 12 < 6 ? '#ff3a5a' : '#ff8aa0', 8, 1)
     }
   }
   // pouch: a gold bag on the belt that glints, and spills a coin now and then at level 3
@@ -558,69 +601,126 @@ function drawGear(g, hero, x, y, flip) {
   }
 }
 
-/** Weapons are a few strokes from the hand at (12, 9) of the sprite. */
+/** Weapons are a few strokes from the hand at (12, 9) of the sprite. Each tier changes the metal
+ *  (steel, mithril, emerald, gold, arcane) and the shape: wider guards, broader blades, prongs,
+ *  spikes, and a longer weapon at tier 5. */
 function drawWeapon(g, cls, x, y, swing, flip, layer, tier = 0) {
   const X = (dx) => (flip ? x + 15 - dx : x + dx)
   const p = (col, dx, dy, w = 1, h = 1) => px(g, col, flip ? X(dx) - w + 1 : X(dx), y + dy, w, h)
-  // Upgraded weapons change metal: steel, mithril, emerald, gold, arcane.
   const M = tier ? WEAPON_GLOW[tier - 1] : '#d8dce6'
+  const D = shade(M, -0.35)
+  const gold = '#d4a73a'
   const long = tier >= 5 ? 2 : 0
   if (cls === 'knight') {
     if (layer === 'back') {
-      p('#8b919e', 1, 8, 4, 5)
-      p(tier >= 3 ? M : '#d4a73a', 2, 9, 2, 3)
+      // the shield grows: a boss at 2, a cross at 3, a gold rim and kite shape at 4
+      const big = tier >= 4 ? 1 : 0
+      p(tier >= 4 ? gold : '#6b6f7a', 0, 7, 5 + big, 6 + big)
+      p('#8b919e', 1, 8, 3 + big, 4 + big)
+      if (tier >= 4) p('#8b919e', 2, 13, 2, 1)
+      if (tier >= 2) p(M, 2, 9, 1, 2)
+      if (tier >= 3) p(M, 1, 9, 3, 1), p(M, 2, 8, 1, 3)
       return
     }
+    const broad = tier >= 3
     if (swing === 'strike') {
       p(M, 13, 9, 8 + long, 1)
+      if (broad) p(D, 13, 10, 8 + long, 1)
       p('#ffffff', 14, 8, 6 + long, 1)
-      p('#d4a73a', 12, 8, 1, 3)
+      p(gold, 12, tier >= 2 ? 7 : 8, 1, tier >= 2 ? 5 : 3)
     } else if (swing === 'up') {
-      for (let k = 0; k < 7 + long; k++) p(M, 11 - Math.floor(k / 2), 8 - k)
-      p('#d4a73a', 11, 9, 3, 1)
+      for (let k = 0; k < 7 + long; k++) {
+        p(M, 11 - Math.floor(k / 2), 8 - k)
+        if (broad) p(D, 12 - Math.floor(k / 2), 8 - k)
+      }
+      p(gold, tier >= 2 ? 10 : 11, 9, tier >= 2 ? 5 : 3, 1)
     } else {
       p(M, 13, 2 - long, 1, 7 + long)
+      if (broad) p(D, 14, 3 - long, 1, 6 + long)
       if (tier >= 2) p('#ffffff', 13, 3 - long, 1, 2)
-      p('#d4a73a', 12, 9, 3, 1)
+      if (tier >= 4) p(M, 13, 1 - long), p('#ffffff', 13, 0 - long)
+      p(gold, tier >= 2 ? 11 : 12, 9, tier >= 2 ? 5 : 3, 1)
+      if (tier >= 4) p('#ff3a5a', 13, 9)
       p('#6b4a2a', 13, 10, 1, 2)
+      if (tier >= 2) p(gold, 13, 12)
     }
   } else if (cls === 'mage') {
     if (layer === 'back') return
     const lean = swing === 'strike' ? 2 : swing === 'up' ? -1 : 0
-    for (let k = 0; k < 14; k++) p(tier >= 4 ? '#a8803a' : '#7a5530', 13 + (k < 5 ? Math.round((lean * (5 - k)) / 5) : 0), 1 + k)
+    const wood = tier >= 4 ? '#a8803a' : '#7a5530'
+    for (let k = 0; k < 14; k++) p(wood, 13 + (k < 5 ? Math.round((lean * (5 - k)) / 5) : 0), 1 + k)
     const glow = swing === 'strike' ? '#fff2a0' : tier ? (tick % 4 < 2 ? M : '#ffffff') : tick % 4 < 2 ? '#ff7a30' : '#ffa040'
-    p(glow, 12 + lean, -1, 3, 3)
-    if (tier >= 3) p(M, 11 + lean, 0, 1, 1), p(M, 15 + lean, 0, 1, 1)
+    // tier 2: a forked head holding the orb; 3: the orb becomes a tall crystal;
+    // 4: two small crystals float beside it; 5: a ring of light around it
+    if (tier >= 2) p(wood, 11 + lean, 0, 1, 2), p(wood, 15 + lean, 0, 1, 2), p(wood, 12 + lean, 1, 3, 1)
+    if (tier >= 3) {
+      p(glow, 13 + lean, -3, 1, 5)
+      p(glow, 12 + lean, -2, 3, 3)
+      p('#ffffff', 13 + lean, -2)
+    } else p(glow, 12 + lean, -1, 3, 3)
+    if (tier >= 4) {
+      const bob = tick % 8 < 4 ? 0 : 1
+      p(M, 10 + lean, -3 + bob, 1, 2)
+      p(M, 16 + lean, -2 - bob, 1, 2)
+    }
+    if (tier >= 5 && tick % 6 < 4) {
+      const a = tick / 3
+      p('#ffffff', 13 + lean + Math.round(Math.cos(a) * 4), -1 + Math.round(Math.sin(a) * 3))
+    }
   } else if (cls === 'archer') {
     if (layer === 'back') {
+      // a quiver with more arrows as the bow improves
       p('#7a5530', 2, 7, 2, 6)
-      p(M, 2, 6, 1, 1)
-      p(M, 3, 6, 1, 1)
+      if (tier >= 3) p(gold, 2, 9, 2, 1)
+      const tips = 1 + Math.min(2, Math.floor(tier / 2))
+      for (let k = 0; k < tips; k++) p(M, 1 + k, 6 - (k % 2), 1, 1)
       return
     }
-    for (let k = 0; k < 11 + long; k++) p(tier >= 4 ? M : '#8a5a2a', 14 + (k > 2 && k < 8 ? 1 : 0), 4 - Math.floor(long / 2) + k)
+    const wood = tier >= 4 ? M : '#8a5a2a'
+    for (let k = 0; k < 11 + long; k++) p(wood, 14 + (k > 2 && k < 8 + long ? 1 : 0), 4 - Math.floor(long / 2) + k)
+    const top = 4 - Math.floor(long / 2)
+    const bottom = top + 10 + long
+    // tier 2: recurved tips; 3: a grip and string nocks; 4: feathered wings on the limbs
+    if (tier >= 2) p(wood, 13, top - 1), p(wood, 13, bottom + 1)
+    if (tier >= 3) p(gold, 15, top + 5, 1, 2)
+    if (tier >= 4) {
+      p('#ffffff', 16, top + 1, 1, 2), p('#ffffff', 17, top, 1, 1)
+      p('#ffffff', 16, bottom - 2, 1, 2), p('#ffffff', 17, bottom - 1, 1, 1)
+    }
     const pull = swing === 'up' ? 2 : 0
     p(tier ? '#ffffff' : '#e8e4d4', 13 - pull, 5, 1, 9)
-    if (swing === 'up') p(M, 11, 9, 5, 1)
+    if (swing === 'up') p(M, 11, 9, 5, 1), tier >= 3 && p(M, 16, 8, 1, 3)
   } else if (cls === 'rogue') {
+    // tier 2: a longer blade; 3: a second dagger always in the off hand; 4: curved, with a guard
     if (layer === 'back') {
-      if (swing === 'strike') p(M, 2, 10, 3, 1)
+      if (swing === 'strike' || tier >= 3) p(M, 2, 10, 3 + (tier >= 4 ? 1 : 0), 1)
       return
     }
     const reach = swing === 'strike' ? 5 : swing === 'up' ? 0 : 2
-    p(tier ? M : '#c9ced8', 13 + reach - 2, 9, 3 + Math.min(1, long), 1)
+    const len = 3 + (tier >= 2 ? 1 : 0) + Math.min(1, long)
+    const tip = 13 + reach - 2 + len
+    p(tier ? M : '#c9ced8', 13 + reach - 2, 9, len, 1)
+    if (tier >= 4) p(M, tip, 8), p(gold, 12, 8, 1, 3)
     p('#7a2a3a', 12, 9, 1, 1)
   } else if (cls === 'cleric') {
     if (layer === 'back') return
-    const head = tier ? M : '#d4a73a'
+    // tier 2: a flanged head; 3: a top spike; 4: a sun disk behind the head; 5: a longer haft
+    const head = tier ? M : gold
     if (swing === 'strike') {
-      p('#7a5530', 13, 9, 4, 1)
-      p(head, 17, 8, 3, 3)
+      p('#7a5530', 13, 9, 4 + long, 1)
+      p(head, 17 + long, 8, 3, 3)
+      if (tier >= 2) p(head, 18 + long, 7), p(head, 18 + long, 11)
+      if (tier >= 3) p(head, 20 + long, 9)
     } else {
-      p('#7a5530', 13, 5, 1, 6)
-      p(head, 12, 3, 3, 3)
-      p('#fff2a0', 13, 4, 1, 1)
-      if (tier >= 3) p(head, 11, 4, 1, 1), p(head, 15, 4, 1, 1)
+      p('#7a5530', 13, 5 - long, 1, 6 + long)
+      const hy = 3 - long
+      if (tier >= 4) {
+        p(gold, 11, hy - 2, 5, 1), p(gold, 11, hy + 4, 5, 1), p(gold, 10, hy - 1, 1, 5), p(gold, 16, hy - 1, 1, 5)
+      }
+      p(head, 12, hy, 3, 3)
+      p('#fff2a0', 13, hy + 1, 1, 1)
+      if (tier >= 2) p(head, 11, hy + 1, 1, 1), p(head, 15, hy + 1, 1, 1)
+      if (tier >= 3) p(head, 13, hy - 1, 1, 1)
     }
   }
 }

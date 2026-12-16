@@ -45,9 +45,9 @@ Each level costs 1.8× the one before. Gear works in solo fights and in alliance
 
 Gear also shows on screen:
 
-- **Weapon**: the metal changes with each tier (steel → mithril → emerald → gold → arcane), and fireballs, arrows, pillars of light and slashes take the same color. From tier 3 sparkles circle the hand; at tier 5 the weapon grows longer.
-- **Helmet**: leather cap, iron helm with a brow guard, steel helm with a nose guard and red plume, then a gold winged helm.
-- **Armor**: leather, chain mail, steel plate with shoulder guards, then gold plate with a shine. The class colour stays on the centre stripe.
+- **Weapon**: the metal changes with each tier (steel → mithril → emerald → gold → arcane), and fireballs, arrows, pillars of light and slashes take the same color. The shape changes too: the knight's guard widens, the blade broadens and the shield gains a cross and a gold rim; the mage's staff forks, its orb becomes a crystal with floating shards; the archer's bow recurves and grows feathered limbs, with more arrows in the quiver; the rogue's dagger lengthens and a second one appears in the off hand; the cleric's mace grows flanges, a spike and a sun disk. From tier 3 sparkles circle the hand; at tier 5 the weapon grows longer.
+- **Helmet**: a leather cap with a brim and ear flap, an iron dome with a riveted band and nose guard, a closed steel great helm with an eye slit and a red plume, then a gold helm with curling horns and a gem.
+- **Armor**: leather with a chest strap and buckle, chain mail with a mail sleeve and fringe, steel plate with big round shoulder guards and a gauntlet, then gold plate with spiked shoulders, thigh plates and a gem. The class colour stays on the centre stripe.
 - **Pouch**: a gold bag on the belt; at level 3 it spills a coin now and then.
 - After 8 or more upgrades the hero stands on a golden glow, brighter when everything is maxed.
 - Cards and alliance chips list gear levels, like `⚔+2 🪖1`. Boots and the lucky charm left the shop; anyone who bought them got the gold back.
