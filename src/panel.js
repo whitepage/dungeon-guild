@@ -119,6 +119,12 @@ const T = {
     down: '❗ 위기! 해골왕에게 가로막혔어요',
     questDone: '퀘스트 완료!',
     sleeping: '💤 여관에서 잠들었어요',
+    rowToday: '오늘', today: (w, k, n) => `${w} 작업 · ${k}마리 처치 · 대기 ${n}회`, dur: (h, m) => (h ? `${h}시간 ${m}분` : `${m}분`),
+    rowTitle: '칭호', rowBook: '도감', rowLoot: '희귀품', promoAt: (c, lv) => `Lv.${lv}에 ${c}(으)로 전직`,
+    hall: '길드 홀', hallSub: (lv, g) => `길드 Lv.${lv} · 금고 ${g}G`, hallName: (lv) => `모험가 길드 Lv.${lv}`, treasury: '길드 금고',
+    hallManage: '🏗 건물 짓기 · 몬스터 도감', buildings: '건물', bestiary: '몬스터 도감', rareFinds: '희귀품 수집',
+    innLv: ['', '벽난로', '양탄자와 그림', '샹들리에와 누빔 이불'],
+    seasons: { winter: '❄ 겨울', spring: '🌸 봄', summer: '🌿 여름', autumn: '🍂 가을' }, seasonTitle: '계절 효과 켜기/끄기',
     inn: '여관', innName: '모험가의 여관', innGuests: (n) => `${n}명 숙박 중`,
     dozing: '🔥 모닥불 앞에서 졸고 있어요',
     resting: '모닥불에서 휴식 중',
@@ -161,6 +167,12 @@ const T = {
     down: '❗ In trouble! Blocked by the skeleton king',
     questDone: 'Quest complete!',
     sleeping: '💤 Asleep at the inn',
+    rowToday: 'Today', today: (w, k, n) => `${w} at work · ${k} slain · waited ${n}×`, dur: (h, m) => (h ? `${h}h ${m}m` : `${m}m`),
+    rowTitle: 'Title', rowBook: 'Bestiary', rowLoot: 'Rare finds', promoAt: (c, lv) => `becomes ${c} at Lv.${lv}`,
+    hall: 'Guild hall', hallSub: (lv, g) => `Guild Lv.${lv} · treasury ${g}G`, hallName: (lv) => `Adventurers' Guild Lv.${lv}`, treasury: 'Treasury',
+    hallManage: '🏗 Build · Bestiary', buildings: 'Buildings', bestiary: 'Bestiary', rareFinds: 'Rare finds',
+    innLv: ['', 'a fireplace', 'a rug and a painting', 'a chandelier and quilts'],
+    seasons: { winter: '❄ Winter', spring: '🌸 Spring', summer: '🌿 Summer', autumn: '🍂 Autumn' }, seasonTitle: 'Seasonal effects on/off',
     inn: 'Inn', innName: "Adventurers' Inn", innGuests: (n) => `${n} ${n === 1 ? 'guest' : 'guests'}`,
     dozing: '🔥 Dozing by the campfire',
     resting: 'Resting by the campfire',
@@ -222,7 +234,7 @@ function gearBadge(id) {
 }
 const gearOf = (id) => (statOf(id).gear ??= {})
 const gearLv = (id, k) => (id ? gearOf(id)[k] ?? 0 : 0)
-const priceOf = (item, lvl) => Math.round(item.base * 1.8 ** lvl)
+const priceOf = (item, lvl) => Math.round(item.base * 1.8 ** lvl * (1 - 0.1 * hallLv('forge')))
 /** Attack rhythm in frames. */
 const speedOf = (id, cls) => cls.speed
 /** Melee: run up to the target once, then stand in front of it and keep striking.
@@ -237,7 +249,7 @@ function meleeStance(cur, dist, phase, cycle, extra = -1) {
   return { dx: dist, strike: phase === 0 || phase === extra, swing, moving: false }
 }
 /** XP for a kill, with the armor bonus. */
-const xpGain = (id, xp) => Math.round(xp * (1 + 0.2 * gearLv(id, 'armor')))
+const xpGain = (id, xp) => Math.round(xp * (1 + 0.2 * gearLv(id, 'armor') + 0.1 * hallLv('training')))
 /** Armor turns a monster's blow aside now and then. */
 const blocks = (id) => Math.random() < 0.2 * gearLv(id, 'armor')
 /** Applies a hero's weapon and helmet to one hit. */
@@ -277,6 +289,183 @@ function buy(id, key) {
     burst(sim, HERO_X + 8, 50, ['#6ad0ff', '#ffd040', '#ffffff'], 12, { up: 1.5 })
   }
   return true
+}
+
+
+// ---- today's record: how long each hero worked today, what it slew, how often it waited --------
+const todayKey = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
+}
+function dayOf(id) {
+  const st = statOf(id)
+  if (st.day?.d !== todayKey()) st.day = { d: todayKey(), work: 0, kills: 0, waits: 0 }
+  return st.day
+}
+const fmtDur = (ms) => {
+  const m = Math.floor(ms / 60000)
+  return t('dur', Math.floor(m / 60), m % 60)
+}
+let lastApplyAt = 0
+
+// ---- class promotion at level 10, and titles earned from the record -------------------------
+const PROMO_LV = 10
+const PROMOS = {
+  knight: { ko: '성기사', en: 'Paladin' },
+  mage: { ko: '대마법사', en: 'Archmage' },
+  archer: { ko: '레인저', en: 'Ranger' },
+  rogue: { ko: '암살자', en: 'Assassin' },
+  cleric: { ko: '대주교', en: 'High priest' }
+}
+const promoted = (hero) => levelOf(statOf(hero.id).xp) >= PROMO_LV
+/** The class name to show: the promoted one from level 10. */
+const clsName = (hero) => L(promoted(hero) ? PROMOS[classOf(hero).id] : classOf(hero))
+
+// ---- rare drops: now and then a monster leaves something shiny behind -------------------------
+const LOOT = [
+  { id: 'tusk', from: 'orc', icon: '🦷', ko: '오크 족장의 엄니', en: "Orc chief's tusk" },
+  { id: 'coin', from: 'goblin', icon: '🪙', ko: '고블린의 금화', en: 'Goblin gold coin' },
+  { id: 'skull', from: 'skeleton', icon: '💀', ko: '고대의 두개골', en: 'Ancient skull' },
+  { id: 'core', from: 'slime', icon: '🟢', ko: '슬라임 핵', en: 'Slime core' },
+  { id: 'wing', from: 'bat', icon: '🦇', ko: '흡혈박쥐 날개', en: 'Vampire bat wing' },
+  { id: 'scale', from: null, icon: '🐉', ko: '용의 비늘', en: 'Dragon scale' }
+]
+/** Books the kill: bestiary, today's count, bosses, and a roll for a rare drop. */
+function recordKill(id, type, { boss = false, fx = null, x = 0, y = 0 } = {}) {
+  const st = statOf(id)
+  st.book ??= {}
+  st.book[type] = (st.book[type] ?? 0) + 1
+  dayOf(id).kills++
+  if (boss) st.bosses = (st.bosses ?? 0) + 1
+  const roll = Math.random()
+  const drop = roll < 0.005 ? LOOT.find((l) => l.id === 'scale') : roll < (boss ? 0.2 : 0.04) ? LOOT.find((l) => l.from === type) : null
+  if (drop) {
+    st.loot ??= {}
+    st.loot[drop.id] = (st.loot[drop.id] ?? 0) + 1
+    if (fx) {
+      fx.nums.push({ text: 'RARE!', x, y: y - 8, life: 24, color: '#e08aff' })
+      burst(fx, x + 6, y + 6, ['#e08aff', '#ffffff', '#ffd040'], 14, { up: 1.6 })
+    }
+  }
+}
+/** Shows the promotion when a kill takes a hero past level 10. */
+function promoFx(before, after, fx, x, y) {
+  if (before < PROMO_LV && after >= PROMO_LV) {
+    fx.nums.push({ text: 'CLASS UP!', x: x - 6, y: y - 10, life: 30, color: '#ffd040' })
+    burst(fx, x + 8, y + 8, ['#ffd040', '#ffffff', '#6ad0ff', '#e08aff'], 24, { up: 1.8 })
+  }
+}
+const TITLES = [
+  { ko: '전설의 영웅', en: 'Legend', ok: (st) => levelOf(st.xp) >= 20 },
+  { ko: '용을 본 자', en: 'Dragon-seer', ok: (st) => (st.loot?.scale ?? 0) > 0 },
+  { ko: '수집가', en: 'Collector', ok: (st) => LOOT.filter((l) => l.from).every((l) => st.loot?.[l.id]) },
+  { ko: '보스 사냥꾼', en: 'Boss hunter', ok: (st) => (st.bosses ?? 0) >= 30 },
+  { ko: '백전노장', en: 'Veteran', ok: (st) => st.kills >= 300 },
+  { ko: '연합군 용사', en: 'Alliance champion', ok: (st) => (st.bosses ?? 0) >= 5 },
+  {
+    ok: (st) => Object.values(st.book ?? {}).some((n) => n >= 30),
+    name: (st) => {
+      const [type] = Object.entries(st.book).sort((a, b) => b[1] - a[1])[0]
+      return lang === 'en' ? `${MONSTERS[type].en} slayer` : `${MONSTERS[type].ko} 사냥꾼`
+    }
+  },
+  { ko: '신참 모험가', en: 'Rookie', ok: (st) => st.kills >= 10 }
+]
+/** The best title a hero has earned, or '' before its tenth kill. */
+function titleOf(id) {
+  const st = statOf(id)
+  const best = TITLES.find((x) => x.ok(st))
+  return best ? (best.name ? best.name(st) : L(best)) : ''
+}
+
+// ---- the guild hall: everyone's gold builds the town, and the town helps everyone ------------
+const HALL_KEY = 'dungeon-guild.hall'
+let hall = {}
+try {
+  hall = JSON.parse(localStorage.getItem(HALL_KEY) || '{}') || {}
+} catch {
+  hall = {}
+}
+function hallLv(k) {
+  return hall[k] ?? 0
+}
+const BUILDINGS = [
+  { id: 'forge', icon: '🔨', ko: '대장간', en: 'Forge', cost: [150, 400, 900], desc: (l) => (lang === 'en' ? `shop prices -${l * 10}%` : `상점 가격 -${l * 10}%`) },
+  { id: 'training', icon: '🎯', ko: '훈련장', en: 'Training yard', cost: [120, 350, 800], desc: (l) => (lang === 'en' ? `XP +${l * 10}%` : `경험치 +${l * 10}%`) },
+  { id: 'vault', icon: '🏦', ko: '금고', en: 'Vault', cost: [100, 300, 700], desc: (l) => (lang === 'en' ? `+${l} gold per kill` : `처치당 골드 +${l}`) },
+  { id: 'inn', icon: '🛏', ko: '여관', en: 'Inn', cost: [80, 250, 600], desc: (l) => t('innLv')[l] }
+]
+const guildLevel = () => 1 + BUILDINGS.reduce((a, b) => a + hallLv(b.id), 0)
+const treasury = () => Object.values(stats).reduce((a, st) => a + (st.gold ?? 0), 0)
+/** Builds one level of `key`, paid from the richest heroes first. */
+function build(key) {
+  const b = BUILDINGS.find((x) => x.id === key)
+  const lvl = hallLv(key)
+  if (!b || lvl >= b.cost.length) return false
+  let left = b.cost[lvl]
+  if (treasury() < left) return false
+  for (const st of Object.values(stats).sort((a, c) => (c.gold ?? 0) - (a.gold ?? 0))) {
+    const take = Math.min(st.gold ?? 0, left)
+    st.gold -= take
+    left -= take
+    if (!left) break
+  }
+  hall[key] = lvl + 1
+  try {
+    localStorage.setItem(HALL_KEY, JSON.stringify(hall))
+  } catch {}
+  saveStats()
+  hallBuilt = { key, at: tick }
+  return true
+}
+let hallBuilt = null
+
+// ---- seasons: snow in winter, petals in spring, fireflies in summer, leaves in autumn ---------
+const SEASON_KEY = 'dungeon-guild.season'
+let seasonOn = true
+try {
+  seasonOn = localStorage.getItem(SEASON_KEY) !== 'false'
+} catch {}
+function seasonNow() {
+  const m = new Date().getMonth() + 1
+  return m === 12 || m <= 2 ? 'winter' : m <= 5 ? 'spring' : m <= 8 ? 'summer' : 'autumn'
+}
+/** Dec 20 to Jan 2: hats and lights. */
+function holiday() {
+  if (!seasonOn) return false
+  const d = new Date()
+  return (d.getMonth() === 11 && d.getDate() >= 20) || (d.getMonth() === 0 && d.getDate() <= 2)
+}
+/** Falling weather over a scene; `x0, y0, w, h` is the area in the scene's own coordinates. */
+function seasonFx(g, x0, y0, w, h, salt = 0) {
+  if (!seasonOn) return
+  const season = seasonNow()
+  const n = Math.max(6, Math.round(w / 9))
+  for (let i = 0; i < n; i++) {
+    const r = seeded(i * 7919 + salt)
+    const sx = r() * w
+    const speed = 0.4 + r() * 0.5
+    const phase = r() * 1000
+    if (season === 'winter') {
+      const y = (phase + tick * speed * 1.4) % h
+      const x = (sx + Math.sin((tick + phase) / 8) * 3 + w) % w
+      px(g, r() < 0.3 ? '#dce8ff' : '#ffffff', x0 + Math.round(x), y0 + Math.round(y), 1, 1)
+    } else if (season === 'spring') {
+      const y = (phase + tick * speed) % h
+      const x = (sx + tick * 0.6 + Math.sin((tick + phase) / 5) * 4) % w
+      px(g, r() < 0.5 ? '#ffb8d8' : '#ffd8ea', x0 + Math.round(x), y0 + Math.round(y), (tick + i) % 6 < 3 ? 2 : 1, 1)
+    } else if (season === 'autumn') {
+      if (i % 2) continue
+      const y = (phase + tick * speed * 0.9) % h
+      const x = (sx - tick * 0.5 + Math.sin((tick + phase) / 4) * 5 + w * 10) % w
+      px(g, ['#e8802a', '#c8502a', '#e8b030'][i % 3], x0 + Math.round(x), y0 + Math.round(y), 2, (tick + i) % 8 < 4 ? 1 : 2)
+    } else {
+      if (i % 3) continue
+      const x = (sx + Math.sin((tick + phase) / 9) * 6 + w) % w
+      const y = h * 0.35 + Math.sin((tick + phase) / 7) * h * 0.25
+      if ((tick + i * 5) % 16 < 9) px(g, '#e8ff8a', x0 + Math.round(x), y0 + Math.round(y), 1, 1)
+    }
+  }
 }
 
 /** Handoff links outlive the prompt that carried them: remembered for a day after last seen. */
@@ -456,6 +645,32 @@ function ambience(g, theme, night, t, w = W) {
 }
 
 // ---- drawing heroes and monsters --------------------------------------------------------------
+/** Promoted heroes (level 10+) carry a sign of the new class behind them: a paladin's glow, an
+ *  archmage's rune circle, an assassin's shadow, a high priest's wings of light. */
+function drawPromoBack(g, hero, cls, rows, pal, x, y, flip, pose) {
+  const X = (dx) => (flip ? x + 15 - dx : x + dx)
+  const P = (col, dx, dy, w = 1, h = 1) => px(g, col, flip ? X(dx) - w + 1 : X(dx), y + dy, w, h)
+  g.globalAlpha = 0.22 + (tick % 12 < 6 ? 0.06 : 0)
+  px(g, cls.pal.A, x + 2, y - 1, 12, 18)
+  g.globalAlpha = 1
+  if (cls.id === 'rogue') {
+    blit(g, art(`hero-${pose}`, rows, pal, '#4a2a6a'), (flip ? 3 : -3) + x, y, { flip, alpha: 0.45 })
+  } else if (cls.id === 'cleric') {
+    g.globalAlpha = 0.8
+    const flap = tick % 10 < 5 ? 0 : 1
+    P('#ffffff', 1, 5 - flap, 2, 6)
+    P('#ffffff', 0, 4 - flap, 1, 5)
+    P('#fff2c0', -1, 3 - flap, 1, 4)
+    P('#ffffff', 3, 7, 1, 4)
+    g.globalAlpha = 1
+  } else if (cls.id === 'mage') {
+    for (let i = 0; i < 6; i++) {
+      const a = tick / 4 + (i * Math.PI) / 3
+      px(g, i % 2 ? '#c08aff' : '#6ad0ff', x + 8 + Math.round(Math.cos(a) * 8), y + 16 + Math.round(Math.sin(a) * 1.5), 1, 1)
+    }
+  }
+}
+
 /** A hero's colours: class, skin, and whatever helmet and armor it wears. */
 function heroPal(hero) {
   const cls = classOf(hero)
@@ -471,6 +686,7 @@ function drawHero(g, hero, x, y, pose, { flash = null, weapon = 'rest', flip = f
   const pal = heroPal(hero)
   const rows = { stand: HERO_STAND, step: HERO_STEP, sit: HERO_SIT, cheer: HERO_CHEER }[pose] ?? HERO_STAND
   const top = pose === 'sit' ? y + 2 : y
+  if (!flash && promoted(hero)) drawPromoBack(g, hero, cls, rows, pal, x, top, flip, pose)
   if (pose !== 'sit' && pose !== 'cheer') drawWeapon(g, cls.id, x, top, weapon, flip, 'back', gearLv(hero.id, 'weapon'))
   blit(g, art(`hero-${pose}`, rows, pal, flash), x, top, { flip })
   if (cls.id === 'mage' && hero.kind !== 'bot' && !gearLv(hero.id, 'helmet')) {
@@ -592,6 +808,29 @@ function drawGear(g, hero, x, y, flip) {
       if (!crown) P(m, 7, -1, 2, 1), P(m, 7, -2, 1, 1), P(shade(m, 0.4), 8, -1)
       P(tick % 12 < 6 ? '#ff3a5a' : '#ff8aa0', 8, 1)
     }
+  }
+  // promotion marks in front: the paladin's halo, the ranger's hawk
+  if (promoted(hero)) {
+    const cid = classOf(hero).id
+    if (cid === 'knight' && !(helm >= 3)) {
+      if (tick % 12 < 9) P('#ffe680', 5, -3, 6, 1), P('#fff6c0', 6, -3, 4, 1)
+    } else if (cid === 'knight') P('#ffe680', 13, -4, 1, 1)
+    if (cid === 'archer') {
+      const flap = tick % 16 < 3 ? -1 : 0
+      P('#8a5a2a', 2, 5, 3, 1)
+      P('#6a4020', 1, 4 + flap, 3, 1)
+      P('#c8a070', 4, 4)
+      P('#ffd040', 5, 4)
+      P('#1d1b26', 4, 4)
+    }
+  }
+  // the holidays: a red hat with a white trim (not over a great helm or a crown)
+  if (holiday() && helm < 3 && hero.kind !== 'bot') {
+    P('#ffffff', 4, 1, 8, 1)
+    P('#d8302a', 5, -1, 6, 2)
+    P('#d8302a', 4, -2, 4, 1)
+    P('#d8302a', 3, -1, 1, 1)
+    P('#ffffff', 2, -1, 2, 2)
   }
   // pouch: a gold bag on the belt that glints, and spills a coin now and then at level 3
   if (pouch > 0) {
@@ -896,13 +1135,15 @@ function stepBattle(sim, hero) {
       burst(sim, mon.x + 7, 52, ['#cfc8d8', '#9a94a8', '#ffffff'], 10, { speed: 0.8 })
       const st = statOf(hero.id)
       const before = levelOf(st.xp)
-      const gold = rand(1, 3) + Math.floor(before / 2) + gearLv(hero.id, 'pouch')
+      const gold = rand(1, 3) + Math.floor(before / 2) + gearLv(hero.id, 'pouch') + hallLv('vault')
+      recordKill(hero.id, mon.type, { fx: sim, x: mon.x + 2, y: 40 })
       st.kills++
       st.xp += xpGain(hero.id, mon.max)
       st.gold += gold
       statsDirty = true
       sim.nums.push({ text: `+${gold}G`, x: mon.x + 2, y: 40, life: 16, color: '#ffd040' })
       burst(sim, mon.x + 7, 54, ['#ffd040', '#fff2a0'], 5, { up: 1.4 })
+      promoFx(before, levelOf(st.xp), sim, HERO_X, 44)
       if (levelOf(st.xp) > before) {
         sim.lvlUp = 24
         burst(sim, HERO_X + 8, 50, ['#6ad0ff', '#ffffff', '#ffd040'], 14, { up: 1.5 })
@@ -1141,6 +1382,7 @@ function drawScene(card) {
       }
     }
   }
+  if (view !== 'down') seasonFx(g, 0, VIEW.y, w, H - VIEW.y, hash(hero.id) % 997)
   if (view !== 'battle' && sim.mon && view !== 'wait') sim.mon = null
 }
 
@@ -1230,13 +1472,16 @@ function stepRaid(r, members, commanders) {
         members.forEach((h, i) => {
           const st = statOf(h.id)
           const before = levelOf(st.xp)
-          const gold = rand(2, 4) + Math.floor(before / 2) + gearLv(h.id, 'pouch')
+          const gold = rand(2, 4) + Math.floor(before / 2) + gearLv(h.id, 'pouch') + hallLv('vault')
+          const spot = raidSpot(i, commanders)
+          recordKill(h.id, boss.type, { boss: true, fx: r, x: spot.x, y: spot.y - 6 })
           st.kills++
           st.xp += xpGain(h.id, share)
           st.gold += gold
           const { x, y } = raidSpot(i, commanders)
           r.nums.push({ text: `+${gold}G`, x: x - 1, y: y - 8, life: 18, color: '#ffd040' })
           if (levelOf(st.xp) > before) burst(r, x + 8, y + 6, ['#6ad0ff', '#ffffff'], 10, { up: 1.5 })
+          promoFx(before, levelOf(st.xp), r, x, y)
         })
         statsDirty = true
         r.victory = 26
@@ -1434,8 +1679,57 @@ function drawRaid(card) {
     }
   }
   drawFx(g, { ...r, proj: r.proj.filter((p) => p.kind !== 'slash'), lvlUp: 0 })
+  seasonFx(g, 0, RAID_TOP, w, RAID_H, 31)
   if (r.victory > 0) text(g, 'VICTORY', Math.round((r.stand ?? w - 42) / 2) + 6, RAID_TOP + 3, '#ffd040')
   else text(g, `ALLIANCE ${members.length}`, 4, RAID_TOP + 3, '#6ad0ff')
+}
+
+/** The inn grows with the guild hall: a fireplace, then a rug and a painting, then a chandelier.
+ *  Over the holidays a little tree and a string of lights go up. */
+function drawInnDecor(g, w, top, n) {
+  const lvl = hallLv('inn')
+  const right = w - 30
+  if (lvl >= 2) {
+    px(g, '#8a2a2a', 28, FEET - 1, Math.max(20, n * BED_W + 4), 2)
+    px(g, '#c8a040', 28, FEET - 1, Math.max(20, n * BED_W + 4), 1)
+    px(g, '#5a3a1e', 44, top + 5, 12, 9)
+    px(g, '#3a6a9a', 45, top + 6, 10, 7)
+    px(g, '#5aa04a', 45, top + 10, 10, 3)
+    px(g, '#f4f0c8', 51, top + 7, 2, 2)
+  }
+  if (lvl >= 1) {
+    px(g, '#6a6a74', right - 6, FEET - 14, 14, 14)
+    px(g, '#4a4a54', right - 7, FEET - 16, 16, 2)
+    px(g, '#1e140c', right - 3, FEET - 9, 8, 9)
+    const f = tick % 6 < 3
+    px(g, '#ff6a2a', right - 2, FEET - 5, 6, 5)
+    px(g, '#ffd040', right - 1 + (f ? 0 : 1), FEET - 7, 3, 5)
+    g.globalAlpha = 0.1
+    px(g, '#ffb040', right - 14, FEET - 22, 30, 22)
+    g.globalAlpha = 1
+  }
+  if (lvl >= 3) {
+    const cx = Math.round(w / 2)
+    px(g, '#1e140c', cx, top, 1, 5)
+    px(g, '#c8a040', cx - 6, top + 5, 13, 1)
+    for (const dx of [-6, -2, 2, 6]) {
+      px(g, '#f4f0e6', cx + dx, top + 3, 1, 2)
+      px(g, (tick + dx) % 6 < 3 ? '#ffd040' : '#ffb030', cx + dx, top + 2, 1, 1)
+    }
+  }
+  if (holiday()) {
+    for (let x = 2; x < w; x += 5) {
+      const sag = Math.round(Math.sin(x / 8) * 1.5)
+      px(g, '#1e140c', x, top + 2 + sag, 5, 1)
+      px(g, ['#ff4a4a', '#4aff6a', '#ffd040', '#6ad0ff'][(Math.floor(x / 5) + Math.floor(tick / 4)) % 4], x + 2, top + 3 + sag, 1, 1)
+    }
+    const tx = 2
+    for (let k = 0; k < 6; k++) px(g, '#2a7a3a', tx + 5 - Math.ceil(k / 1.5), FEET - 14 + k * 2, Math.ceil(k / 1.5) * 2 + 1, 2)
+    px(g, '#ffd040', tx + 5, FEET - 15, 1, 1)
+    px(g, '#5a3a1e', tx + 4, FEET - 2, 2, 2)
+    px(g, '#ff4a4a', tx + 3, FEET - 8, 1, 1)
+    px(g, '#6ad0ff', tx + 7, FEET - 6, 1, 1)
+  }
 }
 
 // ---- the inn: sleeping heroes tucked into a row of beds ----------------------------------------
@@ -1462,8 +1756,15 @@ function drawInn(card) {
   px(g, '#f4f0c8', 15, top + 9, 4, 4)
   px(g, '#1a2450', 17, top + 9, 2, 2)
   for (let i = 0; i < 3; i++) if ((tick + i * 7) % 20 < 14) px(g, '#e8eeff', 7 + i * 4, top + 14 + (i % 2) * 3, 1, 1)
+  g.save()
+  g.beginPath()
+  g.rect(5, top + 7, 18, 14)
+  g.clip()
+  seasonFx(g, 5, top + 7, 18, 14, 77)
+  g.restore()
   px(g, '#1e140c', 13, top + 7, 1, 14)
   px(g, '#1e140c', 5, top + 13, 18, 1)
+  drawInnDecor(g, w, top, members.length)
   const lx = w - 14
   px(g, '#1e140c', lx + 2, top, 1, 6)
   px(g, '#1e140c', lx, top + 6, 5, 7)
@@ -1490,10 +1791,127 @@ function drawInn(card) {
     px(g, cls.pal.A, bx + 9, FEET - 12 + breathe, BED_W - 14, 5 - breathe)
     px(g, cls.pal.a, bx + 9, FEET - 12 + breathe, BED_W - 14, 1)
     px(g, '#f4f0e6', bx + 9, FEET - 12 + breathe, 2, 5 - breathe)
+    if (hallLv('inn') >= 3) for (let k = 0; k < BED_W - 16; k += 3) px(g, '#ffffff', bx + 12 + k, FEET - 10 + breathe + (k % 2), 1, 1)
     if (selected === h.id) px(g, '#ffd76a', bx + 2, FEET + 2, BED_W - 4, 1)
     const z = Math.floor((tick + i * 4) / 5) % 3
     text(g, 'Z', bx + 10 + z * 2, FEET - 22 - z * 4, '#c8d4ff')
   })
+}
+
+
+// ---- the guild hall: a little town that grows as the guild builds -----------------------------
+const HALL_W = 200
+const HALL_LOOK = {
+  forge: { wall: '#7a6a5a', roof: '#5a3a2a', flag: '#ff8a30' },
+  training: { wall: '#b89a6a', roof: '#3a6a3a', flag: '#5ad05a' },
+  vault: { wall: '#9aa0ac', roof: '#4a5060', flag: '#ffd040' },
+  inn: { wall: '#a87850', roof: '#8a3a2a', flag: '#ff6a8a' }
+}
+function drawRoof(g, color, bx, top, w, snow) {
+  const rows = Math.ceil((w + 2) / 2)
+  for (let k = 0; k < rows; k++) px(g, color, bx - 1 + k, top - 1 - k, w + 2 - 2 * k, 1)
+  if (snow) {
+    for (let k = 0; k < rows; k++) {
+      px(g, '#ffffff', bx - 1 + k, top - 1 - k, 1, 1)
+      px(g, '#ffffff', bx + w - k, top - 1 - k, 1, 1)
+    }
+    px(g, '#ffffff', bx - 1 + rows - 1, top - rows, Math.max(1, w + 2 - 2 * (rows - 1)), 1)
+  }
+  return top - rows
+}
+function drawBuilding(g, key, lvl, x, ground, winter, lights) {
+  const look = HALL_LOOK[key]
+  if (!lvl) {
+    px(g, '#8a6a42', x + 2, ground, 18, 1)
+    px(g, '#6b4a2a', x + 10, ground - 8, 1, 8)
+    px(g, '#a8803a', x + 6, ground - 11, 9, 4)
+    px(g, '#6b4a2a', x + 7, ground - 10, 7, 1)
+    return
+  }
+  const w = 10 + lvl * 4
+  const h = 7 + lvl * 3
+  const bx = x + Math.round((22 - w) / 2)
+  const top = ground - h
+  px(g, look.wall, bx, top, w, h)
+  px(g, shade(look.wall, -0.25), bx, ground - 1, w, 1)
+  const peak = drawRoof(g, look.roof, bx, top, w, winter)
+  px(g, '#3a2418', bx + Math.floor(w / 2) - 1, ground - 5, 3, 5)
+  const lit = key === 'forge' ? (tick % 6 < 3 ? '#ff8a30' : '#ffb040') : '#ffd76a'
+  px(g, lit, bx + 2, top + 2, 2, 2)
+  if (lvl >= 2) px(g, lit, bx + w - 4, top + 2, 2, 2)
+  if (key === 'forge') {
+    px(g, '#5a4a3a', bx + w - 4, top - 6, 3, 6)
+    for (let i = 0; i < 3; i++) {
+      const k = (tick + i * 6) % 18
+      px(g, '#9a94a8', bx + w - 3 + Math.round(Math.sin((tick + i * 5) / 3)), top - 7 - k, 1, 1)
+    }
+    if (lvl >= 2) px(g, '#3a3a44', bx + w + 1, ground - 3, 4, 2), px(g, '#3a3a44', bx + w + 2, ground - 1, 2, 1)
+  } else if (key === 'training') {
+    for (let d = 0; d < (lvl >= 3 ? 2 : 1); d++) {
+      const dx = bx - 4 - d * 5
+      px(g, '#6b4a2a', dx + 1, ground - 9, 1, 9)
+      px(g, '#d8c080', dx, ground - 8, 3, 4)
+      px(g, '#d83a3a', dx + 1, ground - 7, 1, 1)
+    }
+  } else if (key === 'vault') {
+    px(g, '#ffd040', bx + Math.floor(w / 2) - 1, ground - 5, 3, 5)
+    px(g, '#ffd040', bx + Math.floor(w / 2) - 1, top - 3, 3, 3)
+    if (lvl >= 3 && tick % 10 < 4) px(g, '#ffffff', bx + Math.floor(w / 2), top - 3, 1, 1)
+  } else if (key === 'inn') {
+    px(g, '#6b4a2a', bx + w, top + 3, 3, 1)
+    px(g, '#a8803a', bx + w + 1, top + 4, 3, 3)
+  }
+  if (lvl >= 3) {
+    px(g, '#3a2418', bx + Math.floor(w / 2), peak - 6, 1, 6)
+    const wave = tick % 8 < 4 ? 0 : 1
+    px(g, look.flag, bx + Math.floor(w / 2) + 1, peak - 6 + wave, 4, 3)
+  }
+  if (lights) for (let k = 0; k < w; k += 3) px(g, ['#ff4a4a', '#4aff6a', '#ffd040', '#6ad0ff'][(k / 3 + Math.floor(tick / 4)) % 4], bx + k, top, 1, 1)
+}
+function drawHall(card) {
+  const { g } = card
+  const w = fitWidth(card.canvas, HALL_W)
+  if (card.canvas.width !== w) {
+    card.canvas.width = w
+    g.imageSmoothingEnabled = false
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0)
+  const season = seasonOn ? seasonNow() : 'summer'
+  const winter = season === 'winter'
+  const sky = { winter: '#a8c0dc', spring: '#a8d8f0', summer: '#88c8f0', autumn: '#e8c898' }[season]
+  const grass = { winter: '#e8eef8', spring: '#7ac05a', summer: '#5aa83a', autumn: '#b8983a' }[season]
+  px(g, sky, 0, 0, w, 54)
+  px(g, shade(sky, 0.25), 0, 30, w, 14)
+  const ground = 44
+  px(g, grass, 0, ground, w, 10)
+  px(g, shade(grass, -0.12), 0, ground, w, 1)
+  px(g, '#c8a878', 0, ground + 4, w, 3)
+  const lights = holiday()
+  const cx = Math.round(w / 2)
+  // the guild hall itself in the middle, with the guild's level on its banner
+  const hx = cx - 17
+  px(g, '#c8b890', hx, ground - 22, 34, 22)
+  px(g, '#a89870', hx, ground - 1, 34, 1)
+  const peak = drawRoof(g, '#4a5a9a', hx, ground - 22, 34, winter)
+  px(g, '#3a2418', cx - 3, ground - 9, 6, 9)
+  px(g, '#ffd76a', hx + 4, ground - 18, 4, 4)
+  px(g, '#ffd76a', hx + 26, ground - 18, 4, 4)
+  px(g, '#3a2418', cx, peak - 8, 1, 8)
+  px(g, '#6ad0ff', cx + 1, peak - 8 + (tick % 8 < 4 ? 0 : 1), 6, 4)
+  px(g, '#b8363a', cx - 6, ground - 20, 12, 9)
+  text(g, `${guildLevel()}`, cx - (guildLevel() >= 10 ? 3 : 1), ground - 18, '#ffd040')
+  if (lights) for (let k = 0; k < 34; k += 3) px(g, ['#ff4a4a', '#4aff6a', '#ffd040', '#6ad0ff'][(k / 3 + Math.floor(tick / 4)) % 4], hx + k, ground - 22, 1, 1)
+  // the four plots
+  const plots = [['forge', cx - 70], ['training', cx - 45], ['vault', cx + 22], ['inn', cx + 47]]
+  for (const [key, x] of plots) drawBuilding(g, key, hallLv(key), x, ground, winter, lights)
+  if (hallBuilt && tick - hallBuilt.at < 30) {
+    const x = plots.find((p) => p[0] === hallBuilt.key)[1]
+    if ((tick - hallBuilt.at) % 6 < 4) text(g, 'UP!', x + 5, 4, '#ffd040')
+    if (tick - hallBuilt.at < 2) burst(card.fx, x + 11, ground - 10, ['#ffd040', '#ffffff', '#6ad0ff'], 16, { up: 1.5 })
+  }
+  stepParticles(card.fx)
+  for (const f of card.fx.fx) px(g, f.color, Math.round(f.x), Math.round(f.y), 1, 1)
+  seasonFx(g, 0, 0, w, 54, 5)
 }
 
 // ---- DOM: cards, captions, details ------------------------------------------------------------
@@ -1564,13 +1982,70 @@ function refreshRaidCaption(card) {
     .map((h) => {
       const st = statOf(h.id)
       const what = card.roles.get(h.id) === 'support' ? t('handoffSupport') : commanders.includes(h) ? t('commanding') : h.toolInput ? base(h.toolInput) : h.tool ?? t('planning')
-      return `<button class="chip${selected === h.id ? ' on' : ''}" data-id="${esc(h.id)}" title="${esc(h.name)} · ${esc(what)}">${h.kind === 'bot' ? '♛ ' : ''}${esc(h.name)} <small>${h.kind === 'bot' ? '' : `${esc(card.partyOf.get(h.id) ?? '')} · `}${L(classOf(h))} ${levelOf(st.xp)}${gearBadge(h.id)} · ${esc(what)}</small></button>`
+      return `<button class="chip${selected === h.id ? ' on' : ''}" data-id="${esc(h.id)}" title="${esc(h.name)} · ${esc(what)}">${h.kind === 'bot' ? '♛ ' : ''}${esc(h.name)} <small>${h.kind === 'bot' ? '' : `${esc(card.partyOf.get(h.id) ?? '')} · `}${clsName(h)} ${levelOf(st.xp)}${gearBadge(h.id)} · ${esc(what)}</small></button>`
     })
     .join('')
   if (card.chipsEl.innerHTML !== html) {
     card.chipsEl.innerHTML = html
     for (const b of card.chipsEl.querySelectorAll('.chip')) b.addEventListener('click', () => select(b.dataset.id))
   }
+}
+
+function makeHallCard() {
+  const el = document.createElement('div')
+  el.className = 'card raid hall'
+  el.innerHTML = '<canvas width="200" height="54"></canvas><div class="meta"><span class="name"></span><span class="cls"></span></div><details class="manage"><summary></summary><div class="shop builds"></div><div class="book"></div></details>'
+  const canvas = el.querySelector('canvas')
+  const g = canvas.getContext('2d')
+  g.imageSmoothingEnabled = false
+  return { hall: true, el, g, canvas, fx: { fx: [], nums: [] }, nameEl: el.querySelector('.name'), clsEl: el.querySelector('.cls'), sumEl: el.querySelector('summary'), buildsEl: el.querySelector('.builds'), bookEl: el.querySelector('.book') }
+}
+
+const monIcons = new Map()
+/** A monster as a small image for the bestiary; a dark silhouette until someone has slain one. */
+function monIcon(type, seen) {
+  const key = `${type}|${seen}`
+  if (!monIcons.has(key)) {
+    const def = MONSTERS[type]
+    monIcons.set(key, art(`book-${type}`, def.rows, def.pal, seen ? null : '#3a3346').toDataURL())
+  }
+  return monIcons.get(key)
+}
+
+function refreshHallCaption(card) {
+  const gold = treasury()
+  card.nameEl.textContent = `${t('hallName', guildLevel())}`
+  card.clsEl.textContent = `${t('treasury')} ${gold}G`
+  card.sumEl.textContent = t('hallManage')
+  const builds = `<h4>${t('buildings')} <small>${t('treasury')} <b>${gold}G</b></small></h4>${BUILDINGS.map((b) => {
+    const lvl = hallLv(b.id)
+    const max = lvl >= b.cost.length
+    const price = b.cost[lvl]
+    return `<div class="item"><span class="ic">${b.icon}</span><span class="nm">${L(b)} <small>${lvl}/${b.cost.length}</small></span><span class="fx">${lvl ? b.desc(lvl) : t('none')}${max ? '' : ` → ${b.desc(lvl + 1)}`}</span><button class="buy" data-k="${b.id}" ${max || gold < price ? 'disabled' : ''}>${max ? 'MAX' : `${price}G`}</button></div>`
+  }).join('')}`
+  if (card.buildsEl.innerHTML !== builds) {
+    card.buildsEl.innerHTML = builds
+    for (const b of card.buildsEl.querySelectorAll('.buy')) {
+      b.addEventListener('click', (e) => {
+        e.stopPropagation()
+        if (build(b.dataset.k)) {
+          if (snapshot) apply(snapshot)
+          refreshCaption(card)
+        }
+      })
+    }
+  }
+  // the guild's bestiary and rare finds, summed over every hero
+  const book = {}
+  const loot = {}
+  for (const st of Object.values(stats)) {
+    for (const [k, n] of Object.entries(st.book ?? {})) book[k] = (book[k] ?? 0) + n
+    for (const [k, n] of Object.entries(st.loot ?? {})) loot[k] = (loot[k] ?? 0) + n
+  }
+  const bookHtml = `<h4>${t('bestiary')}</h4><div class="mons">${Object.keys(MONSTERS)
+    .map((k) => `<span class="mon${book[k] ? '' : ' unseen'}"><img src="${monIcon(k, !!book[k])}" alt="">${book[k] ? `${esc(L(MONSTERS[k]))} <b>${book[k]}</b>` : '???'}</span>`)
+    .join('')}</div><h4>${t('rareFinds')}</h4><div class="mons">${LOOT.map((l) => `<span class="mon${loot[l.id] ? '' : ' unseen'}">${loot[l.id] ? `${l.icon} ${esc(L(l))} <b>×${loot[l.id]}</b>` : '❔ ???'}</span>`).join('')}</div>`
+  if (card.bookEl.innerHTML !== bookHtml) card.bookEl.innerHTML = bookHtml
 }
 
 function makeInnCard() {
@@ -1589,7 +2064,7 @@ function refreshInnCaption(card) {
   card.nameEl.textContent = t('innName')
   card.clsEl.textContent = t('sleeping')
   const html = card.members
-    .map((h) => `<button class="chip${selected === h.id ? ' on' : ''}" data-id="${esc(h.id)}" title="${esc(h.name)}">${h.kind === 'bot' ? '♛ ' : ''}${esc(h.name)} <small>${esc(card.partyOf.get(h.id) ?? '')} · ${L(classOf(h))} ${levelOf(statOf(h.id).xp)}${gearBadge(h.id)}</small></button>`)
+    .map((h) => `<button class="chip${selected === h.id ? ' on' : ''}" data-id="${esc(h.id)}" title="${esc(h.name)}">${h.kind === 'bot' ? '♛ ' : ''}${esc(h.name)} <small>${esc(card.partyOf.get(h.id) ?? '')} · ${clsName(h)} ${levelOf(statOf(h.id).xp)}${gearBadge(h.id)}</small></button>`)
     .join('')
   if (card.chipsEl.innerHTML !== html) {
     card.chipsEl.innerHTML = html
@@ -1598,6 +2073,7 @@ function refreshInnCaption(card) {
 }
 
 function refreshCaption(card) {
+  if (card.hall) return refreshHallCaption(card)
   if (card.inn) return refreshInnCaption(card)
   if (card.raid) return refreshRaidCaption(card)
   const { hero, party } = card
@@ -1607,9 +2083,10 @@ function refreshCaption(card) {
   const lvl = levelOf(st.xp)
   const cls = classOf(hero)
   card.el.className = `card ${hero.state}${selected === hero.id ? ' selected' : ''}`
-  card.nameEl.innerHTML = `${hero.kind === 'bot' ? '<span class="crown">♛</span> ' : ''}${esc(hero.name)}`
-  card.nameEl.title = hero.name
-  card.clsEl.innerHTML = `${hero.kind === 'bot' ? `${t('master')} ` : ''}${L(cls)} Lv.${lvl}${gearBadge(hero.id)}`
+  const title = titleOf(hero.id)
+  card.nameEl.innerHTML = `${hero.kind === 'bot' ? '<span class="crown">♛</span> ' : ''}${esc(hero.name)}${title ? ` <small class="title">${esc(title)}</small>` : ''}`
+  card.nameEl.title = title ? `${hero.name} · ${title}` : hero.name
+  card.clsEl.innerHTML = `${hero.kind === 'bot' ? `${t('master')} ` : ''}${promoted(hero) ? '★' : ''}${clsName(hero)} Lv.${lvl}${gearBadge(hero.id)}`
   const line = captionOf(hero, party, view, sim)
   card.lineEl.textContent = line
   card.lineEl.title = line
@@ -1621,6 +2098,9 @@ const RESTING = new Set(['done', 'idle', 'asleep'])
 function apply(snap) {
   snapshot = snap
   assignClasses(snap.parties.flatMap((p) => p.heroes))
+  const now = Date.now()
+  const dt = lastApplyAt ? Math.min(now - lastApplyAt, 15000) : 0
+  lastApplyAt = now
   const seen = new Set()
   const frag = document.createDocumentFragment()
   let heroes = 0
@@ -1682,6 +2162,11 @@ function apply(snap) {
       if (hero.state === 'working') fighting++
       if (hero.state === 'waiting' || hero.state === 'blocked') need++
       const sim = simOf(hero)
+      if (hero.state === 'working' && dt) {
+        dayOf(hero.id).work += dt
+        statsDirty = true
+      }
+      if (hero.state !== sim.state && sim.seen && (hero.state === 'waiting' || hero.state === 'blocked')) dayOf(hero.id).waits++
       if (hero.state !== sim.state) {
         if (hero.state === 'done' && snapshot && sim.seen) sim.doneAt = Date.now()
         sim.state = hero.state
@@ -1704,6 +2189,17 @@ function apply(snap) {
       refreshCaption(card)
       grid.appendChild(card.el)
     }
+    frag.appendChild(section)
+  }
+  // the guild hall: the town everyone's gold builds
+  if (snap.parties.length) {
+    let card = cards.get('hall')
+    if (!card) cards.set('hall', (card = makeHallCard()))
+    seen.add('hall')
+    refreshCaption(card)
+    const section = document.createElement('section')
+    section.innerHTML = `<h2>🏛 ${t('hall')} <small>${t('hallSub', guildLevel(), treasury())}</small></h2><div class="grid"></div>`
+    section.querySelector('.grid').appendChild(card.el)
     frag.appendChild(section)
   }
   // whoever is asleep checks into the inn at the bottom
@@ -1751,7 +2247,9 @@ function renderDetail() {
   const st = statOf(hero.id)
   const cls = classOf(hero)
   const rows = [
-    [t('rowClass'), `${hero.kind === 'bot' ? `${t('master')} · ` : ''}${L(cls)} Lv.${levelOf(st.xp)} (XP ${st.xp})`],
+    [t('rowClass'), `${hero.kind === 'bot' ? `${t('master')} · ` : ''}${clsName(hero)} Lv.${levelOf(st.xp)} (XP ${st.xp})${promoted(hero) ? '' : ` · ${t('promoAt', L(PROMOS[cls.id]), PROMO_LV)}`}`],
+    titleOf(hero.id) && [t('rowTitle'), titleOf(hero.id)],
+    [t('rowToday'), t('today', fmtDur(dayOf(hero.id).work), dayOf(hero.id).kills, dayOf(hero.id).waits)],
     [t('rowParty'), `${party.name} ${party.bot ? t('expedition') : t('party')}`],
     hero.where && [t('rowWhere'), hero.where],
     [t('rowState'), t('states')[hero.state] ?? hero.state],
@@ -1766,7 +2264,9 @@ function renderDetail() {
       return [t('rowAllies'), tied.map((l) => (l.from === hero.id ? `→ ${name(l.to)}` : `← ${name(l.from)}`) + ` (${l.kind === 'handoff' ? t('handoff') : t('message')})`).join(', ')]
     })(),
     hero.familiars?.length && [t('rowFamiliars'), hero.familiars.map((f) => f.role ?? 'agent').join(', ')],
-    [t('rowRecord'), t('record', st.kills, st.gold)]
+    [t('rowRecord'), t('record', st.kills, st.gold)],
+    Object.keys(st.book ?? {}).length && [t('rowBook'), Object.entries(st.book).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${L(MONSTERS[k])} ${n}`).join(' · ')],
+    Object.keys(st.loot ?? {}).length && [t('rowLoot'), LOOT.filter((l) => st.loot[l.id]).map((l) => `${l.icon} ${L(l)} ×${st.loot[l.id]}`).join(' · ')]
   ].filter(Boolean)
   detail.className = 'open'
   detail.innerHTML = `<h3><span>${hero.kind === 'bot' ? '♛ ' : ''}${esc(hero.name)}</span><button title="${t('close')}">✕</button></h3><dl>${rows
@@ -1828,6 +2328,7 @@ langBtn.addEventListener('click', () => {
   } catch {}
   renderLang()
   renderHide()
+  renderSeason()
   if (snapshot) apply(snapshot)
   for (const c of cards.values()) refreshCaption(c)
 })
@@ -1841,6 +2342,20 @@ hideBtn.addEventListener('click', () => {
   if (snapshot) apply(snapshot)
 })
 renderHide()
+const seasonBtn = document.getElementById('season')
+function renderSeason() {
+  seasonBtn.setAttribute('aria-pressed', String(seasonOn))
+  seasonBtn.textContent = t('seasons')[seasonNow()]
+  seasonBtn.title = t('seasonTitle')
+}
+seasonBtn.addEventListener('click', () => {
+  seasonOn = !seasonOn
+  try {
+    localStorage.setItem(SEASON_KEY, String(seasonOn))
+  } catch {}
+  renderSeason()
+})
+renderSeason()
 
 // ---- loops ------------------------------------------------------------------------------------
 async function poll() {
@@ -1859,7 +2374,8 @@ setInterval(() => {
   tick++
   for (const card of cards.values()) {
     if (!card.el.isConnected) continue
-    if (card.inn) drawInn(card)
+    if (card.hall) drawHall(card)
+    else if (card.inn) drawInn(card)
     else if (card.raid) drawRaid(card)
     else drawScene(card)
     if (tick % FPS === 0) refreshCaption(card)

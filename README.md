@@ -52,6 +52,30 @@ Gear also shows on screen:
 - After 8 or more upgrades the hero stands on a golden glow, brighter when everything is maxed.
 - Cards and alliance chips list gear levels, like `⚔+2 🪖1`. Boots and the lucky charm left the shop; anyone who bought them got the gold back.
 
+## Growth and records
+
+- **Today**: each hero's detail shows how long it worked today, what it slew and how often it waited for you.
+- **Class promotion** at level 10: knight → paladin (halo), mage → archmage (rune circle), archer → ranger (hawk on the shoulder), rogue → assassin (shadow), cleric → high priest (wings of light). Promoted heroes show a ★ before the class.
+- **Titles** from the record, shown next to the name: Rookie, *monster* slayer, Alliance champion, Veteran, Boss hunter, Collector, Dragon-seer, Legend.
+- **Rare drops**: monsters sometimes leave a rare item (4%, bosses 20%), each kind of monster its own, and very rarely a dragon scale. RARE! shows when one drops.
+
+## Guild hall
+
+A town above the inn, built with the gold of every hero together (paid by the richest first). Open **Build · Bestiary** under it:
+
+| Building | Effect per level (max 3) |
+| --- | --- |
+| 🔨 Forge | shop prices -10% |
+| 🎯 Training yard | XP +10% |
+| 🏦 Vault | +1 gold per kill |
+| 🛏 Inn | a cosier inn: fireplace, rug and painting, chandelier and quilts |
+
+Each building grows on screen and raises a flag at level 3. The same panel shows the guild's **bestiary** (monsters stay silhouettes until someone slays one) and its rare finds.
+
+## Seasons
+
+Snow in winter, petals in spring, fireflies in summer and falling leaves in autumn, over every scene. From Dec 20 to Jan 2 heroes wear holiday hats and lights go up in the inn and the town. The season button in the header turns the effects off.
+
 ## Development
 
 ```sh
