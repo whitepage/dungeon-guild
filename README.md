@@ -123,5 +123,5 @@ Every sprite is drawn as string pixels in `src/sprites.js`, so there are no asse
 
 ## License
 
-[MIT](LICENSE). The way the worker reads agents through the Orca CLI follows [Office Tycoon for Orca](https://github.com/palulabs/orca-tycoon) (MIT).
+[MIT](LICENSE).
 Dungeon Guild for Orca is a community plugin and is not affiliated with Orca or Stably.

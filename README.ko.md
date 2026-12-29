@@ -123,5 +123,5 @@ Orca 없이 애니메이션만 보려면 `src/`를 정적 서버로 띄우고 `p
 
 ## License
 
-[MIT](LICENSE). 워커가 Orca CLI로 에이전트를 읽는 방식은 [Office Tycoon for Orca](https://github.com/palulabs/orca-tycoon)(MIT)를 참고했습니다.
+[MIT](LICENSE).
 Dungeon Guild for Orca는 커뮤니티 플러그인이며 Orca나 Stably와 관계가 없습니다.
