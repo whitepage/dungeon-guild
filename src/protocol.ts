@@ -6,6 +6,18 @@ export type HeroState = 'working' | 'monitoring' | 'waiting' | 'blocked' | 'done
 /** A subagent the hero called in: it fights beside the hero as a familiar. */
 export type Familiar = { id: string; role: string | null; task: string | null }
 
+/** What git shows for a worktree today. */
+export type Work = {
+  /** Lines added and removed that are not committed yet, new files included. */
+  open: number
+  /** The same plus the lines of today's commits, so a commit does not make it drop. */
+  lines: number
+  /** Commits made in this worktree today (its reflog, so pulls do not count). */
+  commits: number
+  /** The newest of them. */
+  commit: string | null
+}
+
 export type Hero = {
   /** paneKey for an agent, `bot:<name>` for a bot. */
   id: string
@@ -18,6 +30,12 @@ export type Hero = {
   tool: string | null
   /** Short preview of the tool's input (a file, a command). */
   toolInput: string | null
+  /** Changes with every tool call; null between calls. */
+  call: string | null
+  /** The worktree's folder when it is on this machine. */
+  path: string | null
+  /** Git numbers for that folder, or null when there are none (yet). */
+  work: Work | null
   task: string | null
   /** First line of its last reply. */
   said: string | null

@@ -2,14 +2,51 @@
 // trims them to a guild of parties and heroes. The approach follows Office Tycoon for Orca (MIT).
 import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import type { Familiar, GuildSnapshot, Hero, HeroState, Link, Party, SwitchOutcome } from './protocol'
+import { readFile, stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { posix, resolve, win32 } from 'node:path'
+import type { Familiar, GuildSnapshot, Hero, HeroState, Link, Party, SwitchOutcome, Work } from './protocol'
 
-const CLI_CANDIDATES = [
-  '/Applications/Orca.app/Contents/Resources/bin/orca',
-  `${process.env.HOME ?? ''}/Applications/Orca.app/Contents/Resources/bin/orca`
-]
-const cliPath = (): string => CLI_CANDIDATES.find((p) => existsSync(p)) ?? 'orca'
+/**
+ * Where the Orca CLI may be, best guess first; the last entry is a bare name for PATH. The CLI ships
+ * inside the app, next to the binary running this worker. On Linux it is called `orca-ide`, and a
+ * plain `orca` there is GNOME's screen reader, so that name is never tried.
+ */
+export function cliCandidates(platform: NodeJS.Platform, execPath: string, home: string): string[] {
+  if (platform === 'win32') {
+    return [win32.join(win32.dirname(execPath), 'resources', 'bin', 'orca.exe'), 'orca.exe']
+  }
+  if (platform === 'linux') {
+    return [
+      posix.join(posix.dirname(execPath), 'resources', 'bin', 'orca-ide'),
+      ...['Orca', 'orca-ide', 'orca'].map((dir) => `/opt/${dir}/resources/bin/orca-ide`),
+      '/usr/bin/orca-ide',
+      posix.join(home, '.local', 'bin', 'orca-ide'),
+      'orca-ide'
+    ]
+  }
+  return [
+    '/Applications/Orca.app/Contents/Resources/bin/orca',
+    posix.join(home, 'Applications/Orca.app/Contents/Resources/bin/orca'),
+    'orca'
+  ]
+}
+function cliPath(): string {
+  const all = cliCandidates(process.platform, process.execPath, homedir())
+  return all.slice(0, -1).find((p) => existsSync(p)) ?? all[all.length - 1]
+}
+
+/** On Windows the CLI is the app itself: it must not inherit "run as node", and it needs APPDATA. */
+export function cliEnv(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string): NodeJS.ProcessEnv {
+  const out = { ...env }
+  if (platform === 'win32') {
+    delete out.ELECTRON_RUN_AS_NODE
+    out.APPDATA ||= win32.join(home, 'AppData', 'Roaming')
+  }
+  return out
+}
 
 type Row = Record<string, unknown>
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null)
@@ -17,7 +54,7 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? 
 /** Runs the CLI with an argument array (never a shell) and parses its JSON answer. */
 export function runCli(args: string[], timeout = 8000): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    execFile(cliPath(), args, { timeout, maxBuffer: 32 * 1024 * 1024 }, (error, stdout) => {
+    execFile(cliPath(), args, { timeout, maxBuffer: 32 * 1024 * 1024, windowsHide: true, env: cliEnv(process.platform, process.env, homedir()) }, (error, stdout) => {
       if (error && !stdout) return reject(error)
       try {
         const parsed = JSON.parse(stdout) as { ok?: unknown; error?: { message?: unknown } }
@@ -60,15 +97,33 @@ const firstLine = (text: string | null, max = 90): string | null => {
 
 function toolInputOf(row: Row): string | null {
   const input = row.toolInput
-  if (typeof input === 'string') return firstLine(input, 60)
+  // a long path keeps its end: the file's name says more than where the disk is mounted
+  if (typeof input === 'string') return /^\S{61,}$/.test(input.trim()) && /[/\\]/.test(input) && !input.includes('://') ? `…${input.trim().slice(-59)}` : firstLine(input, 60)
   if (input && typeof input === 'object') {
     const o = input as Row
-    return firstLine(str(o.file_path) ?? str(o.path) ?? str(o.command) ?? str(o.pattern) ?? str(o.url) ?? str(o.query), 60)
+    const file = str(o.file_path) ?? str(o.path)
+    if (file) return file.length > 60 ? `…${file.slice(-59)}` : file
+    return firstLine(str(o.command) ?? str(o.pattern) ?? str(o.url) ?? str(o.query), 60)
   }
   return null
 }
 
-function toHero(row: Row, where: string, environment: string | null): Hero {
+/** Tells one tool call from the next: a digest of the tool and its whole input, or null between calls. */
+export function callOf(row: Row): string | null {
+  const tool = str(row.toolName)
+  if (!tool) return null
+  return createHash('sha1').update(`${tool}\n${JSON.stringify(row.toolInput ?? null)}`).digest('hex').slice(0, 12)
+}
+
+/** The folder to read git in: only one on this machine, never an SSH target's or a paired server's. */
+export function localPathOf(w: Row): string | null {
+  const environment = str((w.environment as Row | null)?.id)
+  if (environment && environment !== 'local') return null
+  const host = str(w.hostId)
+  return host && host !== 'local' ? null : str(w.path)
+}
+
+function toHero(row: Row, where: string, environment: string | null, path: string | null = null): Hero {
   const wait = row.agentWait as Row | null
   return {
     id: String(row.paneKey ?? ''),
@@ -78,6 +133,9 @@ function toHero(row: Row, where: string, environment: string | null): Hero {
     state: heroState(row),
     tool: str(row.toolName),
     toolInput: toolInputOf(row),
+    call: callOf(row),
+    path,
+    work: null,
     task: firstLine(str(row.taskTitle) ?? str(row.prompt)),
     said: firstLine(str(row.lastAssistantMessage)),
     ask: wait ? firstLine(str(wait.reason) ?? str(wait.prompt)) : null,
@@ -138,14 +196,14 @@ export function toSnapshot(raw: unknown, at: number): GuildSnapshot {
     const bot = botOf(w, byId)
     if (w.botHome === true && bot) {
       party(`bot:${bot}`, bot, true)
-      botSessions.set(bot, [...(botSessions.get(bot) ?? []), ...agents.map((a) => toHero(a, where, environment))])
+      botSessions.set(bot, [...(botSessions.get(bot) ?? []), ...agents.map((a) => toHero(a, where, environment, localPathOf(w)))])
       for (const a of agents) note(a, `bot:${bot}`)
       continue
     }
     if (agents.length === 0) continue
     const p = bot ? party(`bot:${bot}`, bot, true) : party(`repo:${str(w.repo) ?? '?'}`, str(w.repo) ?? '?', false)
     for (const a of agents) {
-      const hero = toHero(a, where, environment)
+      const hero = toHero(a, where, environment, localPathOf(w))
       p.heroes.push(hero)
       note(a, hero.id)
     }
@@ -166,6 +224,9 @@ export function toSnapshot(raw: unknown, at: number): GuildSnapshot {
       where: null,
       state,
       tool: lead?.tool ?? null,
+      call: lead?.call ?? null,
+      path: lead?.path ?? null,
+      work: null,
       toolInput: lead?.toolInput ?? null,
       task: lead?.task ?? null,
       said: lead?.said ?? null,
@@ -199,6 +260,127 @@ export function worktreeOfPane(paneKey: string, raw: unknown): string | null {
   return null
 }
 
+// ---- real work: what git says changed in each worktree ---------------------------------------
+// Read-only. No optional locks, so it never gets in the way of an agent's own git commands, and no
+// fsmonitor, external diff or textconv, so a repository's config cannot start programs of its own.
+const GIT_SAFE = ['--no-optional-locks', '-c', 'core.fsmonitor=false']
+type GitRun = (cwd: string, args: string[]) => Promise<string>
+const runGit: GitRun = (cwd, args) =>
+  new Promise((done, reject) => {
+    execFile('git', [...GIT_SAFE, '-C', cwd, ...args], { timeout: 5000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' } }, (error, stdout) =>
+      error ? reject(error) : done(stdout)
+    )
+  })
+
+/** Lines added plus removed in every `--shortstat` summary of a git answer. */
+export function linesOf(text: string): number {
+  let n = 0
+  for (const m of text.matchAll(/(\d+) (?:insertion|deletion)s?\([+-]\)/g)) n += Number(m[1])
+  return n
+}
+
+/**
+ * Today's commits from the worktree's own reflog, so a pull or a checkout never counts. An amend
+ * adds no commit. `hash` names the newest one.
+ */
+export function commitsOf(reflog: string, since: number): { commits: number; lines: number; hash: string | null } {
+  let commits = 0
+  let lines = 0
+  let hash: string | null = null
+  for (const part of reflog.split('\x01').slice(1)) {
+    const [head] = part.split('\n')
+    const [when, id, subject] = head.split('\t')
+    const at = Number(/@\{(\d+)/.exec(when)?.[1] ?? 0) * 1000
+    if (at < since || !/^commit(?: \((?:initial|merge)\))?:/.test(subject ?? '')) continue
+    commits++
+    lines += linesOf(part.slice(head.length))
+    hash ??= id
+  }
+  return { commits, lines, hash }
+}
+
+const NEW_FILES_MAX = 300
+const NEW_FILE_BYTES = 512 * 1024
+const newFileLines = new Map<string, { key: string; lines: number }>()
+/** Lines in files git does not track yet: a diff leaves them out, though agents write many. */
+async function untrackedLines(path: string, list: string): Promise<number> {
+  let n = 0
+  for (const name of list.split('\0').filter(Boolean).slice(0, NEW_FILES_MAX)) {
+    const file = resolve(path, name)
+    try {
+      const info = await stat(file)
+      if (!info.isFile() || info.size > NEW_FILE_BYTES) continue
+      const key = `${info.mtimeMs}|${info.size}`
+      let seen = newFileLines.get(file)
+      if (seen?.key !== key) {
+        const data = await readFile(file)
+        let lines = 0
+        if (!data.includes(0)) for (const byte of data) if (byte === 10) lines++
+        if (newFileLines.size > 5000) newFileLines.clear()
+        newFileLines.set(file, (seen = { key, lines }))
+      }
+      n += seen.lines
+    } catch {
+      // gone again, or unreadable
+    }
+  }
+  return n
+}
+
+/** What git shows for one worktree: lines not committed yet, and today's commits. */
+export async function readWork(path: string, now = new Date(), run: GitRun = runGit): Promise<Work> {
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const [diff, news, log] = await Promise.all([
+    run(path, ['diff', 'HEAD', '--shortstat', '--no-ext-diff', '--no-textconv']),
+    run(path, ['ls-files', '--others', '--exclude-standard', '-z', '--full-name', ':/']).then(async (list) => {
+      if (!list) return 0
+      const root = (await run(path, ['rev-parse', '--show-toplevel'])).trim()
+      return untrackedLines(root, list)
+    }),
+    run(path, ['log', '-g', '-n', '100', '--date=unix', '--format=%x01%gd%x09%H%x09%gs', '--shortstat', '--no-ext-diff', '--no-textconv', 'HEAD'])
+  ])
+  const today = commitsOf(log, midnight)
+  const open = linesOf(diff) + news
+  return { open, lines: open + today.lines, commits: today.commits, commit: today.hash }
+}
+
+const WORK_EVERY_MS = 5000
+const IDLE_WORK_EVERY_MS = 30000
+/** Keeps each worktree's git numbers fresh in the background, so a slow repository never holds up a snapshot. */
+export function workTracker(read: (path: string) => Promise<Work> = readWork, clock: () => number = Date.now) {
+  const known = new Map<string, { work: Work | null; at: number; busy: boolean }>()
+  let running = 0
+  const refresh = async (path: string, slot: { work: Work | null; at: number; busy: boolean }) => {
+    slot.busy = true
+    running++
+    try {
+      slot.work = await read(path)
+    } catch {
+      slot.work = null // not a repository, no commit yet, or no git
+    }
+    slot.at = clock()
+    slot.busy = false
+    running--
+  }
+  return (heroes: Hero[]): void => {
+    const paths = new Map<string, boolean>()
+    for (const h of heroes) if (h.path) paths.set(h.path, paths.get(h.path) === true || h.state === 'working')
+    for (const path of known.keys()) if (!paths.has(path)) known.delete(path)
+    // the longest unread first, four at a time
+    const due = [...paths].filter(([path, busy]) => {
+      const slot = known.get(path)
+      return !slot || (!slot.busy && clock() - slot.at >= (busy ? WORK_EVERY_MS : IDLE_WORK_EVERY_MS))
+    }).sort((a, b) => (known.get(a[0])?.at ?? 0) - (known.get(b[0])?.at ?? 0))
+    for (const [path] of due) {
+      if (running >= 4) break
+      let slot = known.get(path)
+      if (!slot) known.set(path, (slot = { work: null, at: 0, busy: false }))
+      void refresh(path, slot)
+    }
+    for (const h of heroes) h.work = (h.path && known.get(h.path)?.work) || null
+  }
+}
+
 /** Error codes the panel translates. */
 const FOLDER_NOTE = 'folder_workspace'
 
@@ -230,9 +412,11 @@ async function switchTo(input: unknown): Promise<SwitchOutcome> {
 
 export default function activate(orca: OrcaWorkerApi): void {
   let last: GuildSnapshot = { at: 0, parties: [], links: [], error: null }
+  const addWork = workTracker()
   orca.panels.handle('guild.snapshot', async () => {
     try {
       last = toSnapshot(await runCli(['worktree', 'ps', '--agent-wait', '--json']), Date.now())
+      addWork(last.parties.flatMap((p) => p.heroes))
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       orca.log(`worktree ps failed: ${message}`)

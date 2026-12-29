@@ -119,7 +119,7 @@ const T = {
     down: '❗ 위기! 해골왕에게 가로막혔어요',
     questDone: '퀘스트 완료!',
     sleeping: '💤 여관에서 잠들었어요',
-    rowToday: '오늘', today: (w, k, n) => `${w} 작업 · ${k}마리 처치 · 대기 ${n}회`, dur: (h, m) => (h ? `${h}시간 ${m}분` : `${m}분`),
+    rowToday: '오늘', giant: '거대', elite: '정예', today: (w, k, n, l, c) => `${w} 작업 · ${l}줄 변경 · 커밋 ${c}회 · ${k}마리 처치 · 대기 ${n}회`, dur: (h, m) => (h ? `${h}시간 ${m}분` : `${m}분`),
     rowTitle: '칭호', rowBook: '도감', rowLoot: '희귀품', promoAt: (c, lv) => `Lv.${lv}에 ${c}(으)로 전직`,
     hall: '길드 홀', hallSub: (lv, g) => `길드 Lv.${lv} · 금고 ${g}G`, hallName: (lv) => `모험가 길드 Lv.${lv}`, treasury: '길드 금고',
     hallManage: '🏗 건물 짓기 · 몬스터 도감', buildings: '건물', bestiary: '몬스터 도감', rareFinds: '희귀품 수집',
@@ -167,7 +167,7 @@ const T = {
     down: '❗ In trouble! Blocked by the skeleton king',
     questDone: 'Quest complete!',
     sleeping: '💤 Asleep at the inn',
-    rowToday: 'Today', today: (w, k, n) => `${w} at work · ${k} slain · waited ${n}×`, dur: (h, m) => (h ? `${h}h ${m}m` : `${m}m`),
+    rowToday: 'Today', giant: 'Giant', elite: 'Elite', today: (w, k, n, l, c) => `${w} at work · ${l} line${l === 1 ? '' : 's'} changed · ${c} commit${c === 1 ? '' : 's'} · ${k} slain · waited ${n}×`, dur: (h, m) => (h ? `${h}h ${m}m` : `${m}m`),
     rowTitle: 'Title', rowBook: 'Bestiary', rowLoot: 'Rare finds', promoAt: (c, lv) => `becomes ${c} at Lv.${lv}`,
     hall: 'Guild hall', hallSub: (lv, g) => `Guild Lv.${lv} · treasury ${g}G`, hallName: (lv) => `Adventurers' Guild Lv.${lv}`, treasury: 'Treasury',
     hallManage: '🏗 Build · Bestiary', buildings: 'Buildings', bestiary: 'Bestiary', rareFinds: 'Rare finds',
@@ -328,7 +328,16 @@ const LOOT = [
   { id: 'skull', from: 'skeleton', icon: '💀', ko: '고대의 두개골', en: 'Ancient skull' },
   { id: 'core', from: 'slime', icon: '🟢', ko: '슬라임 핵', en: 'Slime core' },
   { id: 'wing', from: 'bat', icon: '🦇', ko: '흡혈박쥐 날개', en: 'Vampire bat wing' },
-  { id: 'scale', from: null, icon: '🐉', ko: '용의 비늘', en: 'Dragon scale' }
+  { id: 'stone', from: 'golem', icon: '🪨', ko: '골렘의 심장석', en: "Golem's heartstone" },
+  { id: 'spore', from: 'mushroom', icon: '🍄', ko: '황금 포자', en: 'Golden spore' },
+  { id: 'horn', from: 'beetle', icon: '🪲', ko: '강철 뿔', en: 'Steel horn' },
+  { id: 'key', from: 'mimic', icon: '🗝', ko: '미믹이 삼킨 열쇠', en: 'Swallowed key' },
+  { id: 'acorn', from: 'treant', icon: '🌰', ko: '고목의 도토리', en: 'Elder acorn' },
+  { id: 'fang', from: 'wolf', icon: '🐺', ko: '은빛 송곳니', en: 'Silver fang' },
+  { id: 'silk', from: 'spider', icon: '🕸', ko: '달빛 거미줄', en: 'Moonlit silk' },
+  { id: 'iris', from: 'eye', icon: '🧿', ko: '꿰뚫는 눈동자', en: 'Piercing iris' },
+  { id: 'wisp', from: 'ghost', icon: '👻', ko: '떠도는 혼불', en: 'Wandering wisp' },
+  { id: 'scale', from: 'dragon', icon: '🐉', ko: '용의 비늘', en: 'Dragon scale' }
 ]
 /** Books the kill: bestiary, today's count, bosses, and a roll for a rare drop. */
 function recordKill(id, type, { boss = false, fx = null, x = 0, y = 0 } = {}) {
@@ -358,7 +367,7 @@ function promoFx(before, after, fx, x, y) {
 const TITLES = [
   { ko: '전설의 영웅', en: 'Legend', ok: (st) => levelOf(st.xp) >= 20 },
   { ko: '용을 본 자', en: 'Dragon-seer', ok: (st) => (st.loot?.scale ?? 0) > 0 },
-  { ko: '수집가', en: 'Collector', ok: (st) => LOOT.filter((l) => l.from).every((l) => st.loot?.[l.id]) },
+  { ko: '수집가', en: 'Collector', ok: (st) => LOOT.filter((l) => st.loot?.[l.id]).length >= 5 },
   { ko: '보스 사냥꾼', en: 'Boss hunter', ok: (st) => (st.bosses ?? 0) >= 30 },
   { ko: '백전노장', en: 'Veteran', ok: (st) => st.kills >= 300 },
   { ko: '연합군 용사', en: 'Alliance champion', ok: (st) => (st.bosses ?? 0) >= 5 },
@@ -964,6 +973,15 @@ function drawWeapon(g, cls, x, y, swing, flip, layer, tier = 0) {
   }
 }
 
+/** A solo hero's monster: a giant one stands twice as tall. */
+function drawFoe(g, mon, x, y, opts) {
+  if (mon.size !== 2) return drawMonster(g, mon, x, y, opts)
+  g.save()
+  g.translate(Math.round(x), y - 16)
+  g.scale(2, 2)
+  drawMonster(g, mon, 0, 0, opts)
+  g.restore()
+}
 function drawMonster(g, mon, x, y, { frozen = false, bar = true } = {}) {
   const def = MONSTERS[mon.type]
   const flash = mon.flash > 0 ? '#ffffff' : mon.state === 'dying' && tick % 2 ? '#ff6a6a' : null
@@ -971,7 +989,13 @@ function drawMonster(g, mon, x, y, { frozen = false, bar = true } = {}) {
   let rows = def.rows
   if (mon.type === 'bat' && !frozen && tick % 4 < 2) rows = BAT_UP
   // Bats are half height: hover at the hero's chest, bobbing a little.
-  const dy = def.fly ? y + 3 + Math.round(Math.sin(tick / 3) * 2) : y + bob
+  const dy = def.fly ? y + 3 + Math.round(Math.sin(tick / 3) * 2) : def.hover ? y - 1 + Math.round(Math.sin(tick / 4) * 1.5) : y + bob
+  // an elite one glows red at the edges
+  if (mon.size === 1 && !flash && !frozen) {
+    const glow = art(`mon-${mon.type}${rows === BAT_UP ? '-up' : ''}`, rows, def.pal, '#ff3a3a')
+    const alpha = tick % 10 < 5 ? 0.7 : 0.4
+    for (const [dx, d] of [[-1, 0], [1, 0], [0, -1]]) blit(g, glow, x + dx, dy + d, { alpha })
+  }
   if (mon.type === 'slime' && !frozen && tick % 6 < 3) {
     // squish
     g.save()
@@ -1046,20 +1070,131 @@ const sims = new Map()
 function simOf(hero) {
   let s = sims.get(hero.id)
   if (!s) {
-    s = { id: hero.id, mon: null, spawnIn: rand(2, 10), t: rand(0, 10), heroDX: 0, proj: [], fx: [], nums: [], lvlUp: 0, heroHit: 0, state: hero.state, doneAt: 0 }
+    s = { id: hero.id, mon: null, spawnIn: rand(2, 10), t: rand(0, 10), heroDX: 0, proj: [], fx: [], nums: [], lvlUp: 0, heroHit: 0, state: hero.state, doneAt: 0, charge: 0, power: 0, call: null }
     sims.set(hero.id, s)
   }
   return s
 }
 
+/** What the hero is really doing picks the monster: the tool, the file it edits, the command it runs. */
 function monsterFor(hero) {
-  const t = (hero.tool ?? '').toLowerCase()
-  if (/edit|write|patch|replace|create|notebook/.test(t)) return 'orc'
-  if (/bash|shell|exec|command|terminal|powershell/.test(t)) return 'skeleton'
-  if (/read|grep|glob|search|list|ls|find|view/.test(t)) return 'slime'
-  if (/web|fetch|browser|url|http|navigate|mcp/.test(t)) return 'bat'
-  if (/task|agent/.test(t)) return 'goblin'
-  return ['orc', 'skeleton', 'goblin', 'slime', 'bat'][statOf(hero.id).kills % 5]
+  const tool = (hero.tool ?? sims.get(hero.id)?.lastTool ?? '').toLowerCase()
+  const input = (hero.tool ? hero.toolInput : sims.get(hero.id)?.lastInput) ?? ''
+  if (/^mcp/.test(tool)) return 'eye'
+  if (/web|fetch|browser|url|http|navigate/.test(tool)) return 'bat'
+  if (/bash|shell|exec|command|terminal/.test(tool)) {
+    const cmd = input.replace(/^(?:cd\s+\S+\s*(?:&&|;)\s*)+/, '')
+    if (/\b(?:test|tests|jest|vitest|pytest|playwright|rspec|tsc|lint|eslint|check)\b/i.test(cmd)) return 'mimic'
+    if (/^(?:git|gh)\b/.test(cmd)) return 'wolf'
+    if (/\b(?:build|install|make|docker|cargo|gradle|webpack|vite|xcodebuild|compile)\b/i.test(cmd)) return 'treant'
+    return 'skeleton'
+  }
+  if (/grep|glob|search|find/.test(tool) && !/replace/.test(tool)) return 'spider'
+  if (/edit|write|patch|replace|create|notebook/.test(tool)) {
+    if (/\.(?:md|mdx|txt|rst|adoc)$/i.test(input)) return 'mushroom'
+    if (/\.(?:json|ya?ml|toml|ini|env|lock|conf)$/i.test(input)) return 'beetle'
+    return /write|create/.test(tool) ? 'golem' : 'orc'
+  }
+  if (/task|agent/.test(tool)) return 'goblin'
+  if (/read|view|list|^ls/.test(tool)) return 'slime'
+  return 'ghost'
+}
+
+// ---- real work drives the fight: a tool call is an attack, changed lines are its force ---------
+/** The most attacks a hero saves up, so a burst of calls does not play out long after it. */
+const CHARGE_MAX = 6
+const workDmg = (lines) => (lines > 0 ? Math.ceil(Math.log2(1 + lines)) : 0)
+const ELITE_LINES = 150
+const GIANT_LINES = 500
+/** 0 plain, 1 elite, 2 giant: by how many lines wait to be committed. */
+const sizeFor = (open) => (open >= GIANT_LINES ? 2 : open >= ELITE_LINES ? 1 : 0)
+const charge = (sim) => (sim.charge = Math.min(CHARGE_MAX, sim.charge + 1))
+/** Spends one saved attack; the lines written since the last one go into it. */
+function spend(sim) {
+  if (sim.charge > 0) sim.charge--
+  const lines = sim.power
+  sim.power = 0
+  return { dmg: 1 + workDmg(lines), big: lines >= 50 }
+}
+/** Runs one attack from wind-up to rest, then stays at rest until `ready` lets the next one start. */
+function advance(s, cycle, idle, ready) {
+  s.ph ??= idle
+  if (s.ph !== idle) s.ph = (s.ph + 1) % cycle
+  else if (ready()) s.ph = cycle - 3
+  return s.ph
+}
+
+const workSeen = new Map()
+/** Compares a snapshot with the one before it: new tool calls, new lines, new commits. */
+function noteActivity(heroes, now) {
+  for (const h of heroes) {
+    const sim = simOf(h)
+    if (h.state !== 'working') {
+      sim.call = h.call
+      sim.workingSince = 0
+      sim.charge = 0
+      continue
+    }
+    sim.workingSince ||= now
+    if (h.tool) {
+      sim.lastTool = h.tool
+      sim.lastInput = h.toolInput
+    }
+    if (h.call) {
+      if (h.call !== sim.call) charge(sim)
+      sim.toolSeen = true
+    } else if (!sim.toolSeen && now - sim.workingSince > 30000) charge(sim) // an agent that never reports its tools
+    sim.call = h.call
+  }
+  const byPath = new Map()
+  for (const h of heroes) if (h.path && h.work) byPath.set(h.path, [...(byPath.get(h.path) ?? []), h])
+  for (const [path, all] of byPath) {
+    const work = all[0].work
+    const was = workSeen.get(path)
+    workSeen.set(path, work)
+    if (!was) continue
+    // several heroes in one folder: the credit goes to whoever is writing, else to whoever works
+    const busy = all.filter((h) => h.state === 'working')
+    const writing = busy.filter((h) => /edit|write|patch|replace|create|notebook|bash|shell|exec|command/i.test(simOf(h).lastTool ?? ''))
+    const who = writing.length ? writing : busy.length ? busy : all.filter((h) => h.state !== 'asleep').slice(0, 1)
+    if (!who.length) continue
+    const added = work.lines - was.lines
+    if (added > 0) {
+      for (const h of who) {
+        const share = Math.max(1, Math.round(added / who.length))
+        const day = dayOf(h.id)
+        day.lines = (day.lines ?? 0) + share
+        if (h.state !== 'working') continue
+        const sim = simOf(h)
+        sim.power += share
+        if (!sim.charge) charge(sim)
+      }
+      statsDirty = true
+    }
+    if (work.commits > was.commits && work.commit !== was.commit) openChest(who[0], work.commits - was.commits, was.open)
+  }
+}
+/** A commit opens a treasure chest: gold for the hero, more for a bigger change. */
+function openChest(hero, commits, lines) {
+  const gold = 10 * commits + Math.min(40, Math.round(lines / 10))
+  const st = statOf(hero.id)
+  st.gold += gold
+  const day = dayOf(hero.id)
+  day.commits = (day.commits ?? 0) + commits
+  statsDirty = true
+  simOf(hero).chest = { life: 40, gold }
+}
+/** The chest over a hero's head, and what was in it. */
+function drawChest(g, hero, x, y) {
+  const c = simOf(hero).chest
+  if (!c) return
+  const open = c.life < 32
+  blit(g, art(open ? 'chest-open' : 'chest-shut', open ? CHEST_OPEN : CHEST_SHUT, CHEST_PAL), x + 2, y - 9)
+  if (open) {
+    for (let i = 0; i < 4; i++) px(g, i % 2 ? '#fff2a0' : '#ffd040', x + 3 + i * 3, y - 10 - ((tick * 2 + i * 3) % 7), 1, 1)
+    text(g, c.life > 16 ? 'COMMIT!' : `+${c.gold}G`, Math.max(VIEW.x + 2, x - 5), y - 20, '#ffd040')
+  }
+  if (--c.life <= 0) simOf(hero).chest = null
 }
 
 function viewOf(hero, sim) {
@@ -1089,7 +1224,9 @@ function burst(sim, x, y, colors, n, { up = 1, speed = 1 } = {}) {
 function hit(sim, hero, dmg, crit) {
   const mon = sim.mon
   if (!mon || mon.state !== 'fight') return
-  ;({ dmg, crit } = boost(sim.id, dmg, crit))
+  const big = crit
+  ;({ dmg, crit } = boost(sim.id, dmg, false))
+  crit ||= big
   mon.hp -= dmg
   mon.flash = 2
   mon.kx = 3
@@ -1101,15 +1238,18 @@ function hit(sim, hero, dmg, crit) {
   }
 }
 
+/** Where in its cycle an attack ends and the hero waits for the next call. */
+const SOLO_REST = 5
 function stepBattle(sim, hero) {
   const cls = classOf(hero)
   if (!sim.mon) {
     if (--sim.spawnIn <= 0) {
-      const type = monsterFor(hero)
+      const size = sizeFor(hero.work?.open ?? 0)
+      const type = size === 2 && Math.random() < 0.4 ? 'dragon' : monsterFor(hero)
       const def = MONSTERS[type]
       const lvl = levelOf(statOf(hero.id).xp)
-      const hp = rand(def.hp[0], def.hp[1]) + Math.floor(lvl / 3)
-      sim.mon = { type, hp, max: hp, x: (sim.w ?? W) + 4, state: 'enter', t: 0, flash: 0, kx: 0, lunge: 0, atkIn: rand(18, 30) }
+      const hp = (rand(def.hp[0], def.hp[1]) + Math.floor(lvl / 3)) * (size + 1)
+      sim.mon = { type, size, hp, max: hp, x: (sim.w ?? W) + 4, state: 'enter', t: 0, flash: 0, kx: 0, lunge: 0, atkIn: rand(2, 4) }
     }
     sim.heroDX = 0
     return
@@ -1135,10 +1275,10 @@ function stepBattle(sim, hero) {
       burst(sim, mon.x + 7, 52, ['#cfc8d8', '#9a94a8', '#ffffff'], 10, { speed: 0.8 })
       const st = statOf(hero.id)
       const before = levelOf(st.xp)
-      const gold = rand(1, 3) + Math.floor(before / 2) + gearLv(hero.id, 'pouch') + hallLv('vault')
+      const gold = rand(2, 6) + before + 5 * (mon.size ?? 0) + gearLv(hero.id, 'pouch') + hallLv('vault')
       recordKill(hero.id, mon.type, { fx: sim, x: mon.x + 2, y: 40 })
       st.kills++
-      st.xp += xpGain(hero.id, mon.max)
+      st.xp += xpGain(hero.id, mon.max * 2)
       st.gold += gold
       statsDirty = true
       sim.nums.push({ text: `+${gold}G`, x: mon.x + 2, y: 40, life: 16, color: '#ffd040' })
@@ -1153,20 +1293,22 @@ function stepBattle(sim, hero) {
     }
     return
   }
-  // fight: the hero's attack rhythm
+  // fight: one attack per tool call; between calls the hero stands ready in front of the monster
   sim.t++
   const cycle = speedOf(hero.id, cls)
-  const phase = sim.t % cycle
+  const dist = Math.max(0, Math.round(mon.x - 12 - HERO_X))
+  const was = sim.ph
+  const phase = advance(sim, cycle, SOLO_REST, () => sim.charge > 0 && (cls.ranged || sim.heroDX >= dist))
+  if (phase === 0) sim.load = spend(sim)
   if (!cls.ranged) {
     // run up to the monster once, then stand there and keep hitting
-    const m = meleeStance(sim.heroDX, Math.max(0, Math.round(mon.x - 12 - HERO_X)), phase, cycle)
+    const m = meleeStance(sim.heroDX, dist, phase, cycle)
     sim.heroDX = m.dx
     sim.swing = m.swing
     sim.moving = m.moving
     if (m.strike) {
-      const crit = Math.random() < 0.12
-      hit(sim, hero, rand(1, 2) * (crit ? 2 : 1), crit)
-      if (cls.id === 'rogue' && Math.random() < 0.4) setTimeout(() => hit(sim, hero, 1, false), 120)
+      hit(sim, hero, sim.load.dmg, sim.load.big)
+      if (cls.id === 'rogue') setTimeout(() => hit(sim, hero, 1, false), 120)
     }
   } else {
     sim.heroDX = phase >= cycle - 4 ? -1 : 0
@@ -1174,23 +1316,19 @@ function stepBattle(sim, hero) {
       if (cls.ranged === 'holy') {
         sim.fx.push({ pillar: true, x: mon.x + 4, life: 8, tier: gearLv(hero.id, 'weapon') })
       } else {
-        sim.proj.push({ tier: gearLv(hero.id, 'weapon'), kind: cls.ranged, x: HERO_X + 15, y: cls.ranged === 'fire' ? 44 : 53, vx: cls.ranged === 'fire' ? 3 : 5 })
+        sim.proj.push({ ...sim.load, tier: gearLv(hero.id, 'weapon'), kind: cls.ranged, x: HERO_X + 15, y: cls.ranged === 'fire' ? 44 : 53, vx: cls.ranged === 'fire' ? 3 : 5 })
       }
     }
-    if (cls.ranged === 'holy' && phase === 4) {
-      const crit = Math.random() < 0.15
-      hit(sim, hero, rand(1, 2) * (crit ? 2 : 1), crit)
-    }
+    if (cls.ranged === 'holy' && phase === 4) hit(sim, hero, sim.load.dmg, sim.load.big)
   }
-  // familiars chip in
-  const fam = (hero.familiars ?? []).length
-  if (fam && sim.t % 20 === 7) {
+  // familiars chip in with every attack
+  if ((hero.familiars ?? []).length && phase === 3 && was !== 3) {
     sim.proj.push({ kind: 'spark', x: HERO_X + 2, y: 40, vx: 4, color: FAMILIAR_COLORS[sim.t % FAMILIAR_COLORS.length] })
   }
-  // and the monster swings back now and then
-  if (--mon.atkIn <= 0 && mon.lunge === 0) {
+  // and the monster swings back after a few of them
+  if (phase === SOLO_REST && was !== undefined && was !== SOLO_REST && --mon.atkIn <= 0) {
     mon.lunge = 6
-    mon.atkIn = rand(22, 36)
+    mon.atkIn = rand(2, 4)
   }
   if (mon.lunge > 0) {
     mon.lunge--
@@ -1218,8 +1356,7 @@ function stepProjectiles(sim) {
       p.done = true
       if (p.kind === 'spark') hit(sim, null, 1, false)
       else {
-        const crit = Math.random() < 0.15
-        hit(sim, null, rand(1, 2) * (crit ? 2 : 1), crit)
+        hit(sim, null, p.dmg ?? 1, p.big)
         if (p.kind === 'fire') burst(sim, p.x, p.y, ['#ff6a2a', '#ffd040'], 8)
       }
     } else if (p.x > (sim.w ?? W)) p.done = true
@@ -1303,10 +1440,10 @@ function drawScene(card) {
     const cls = classOf(hero)
     if (sim.mon) {
       const mx = sim.mon.x + (sim.mon.kx > 0 ? 2 : 0) - (sim.mon.lunge > 2 ? 6 : 0)
-      drawMonster(g, sim.mon, mx, heroY)
+      drawFoe(g, sim.mon, mx, heroY)
     }
     const cycle = speedOf(hero.id, cls)
-    const phase = sim.t % cycle
+    const phase = sim.ph ?? SOLO_REST
     const fighting = sim.mon && sim.mon.state === 'fight'
     const swing = !fighting ? 'rest' : cls.ranged ? (phase >= cycle - 4 ? 'up' : phase < 2 ? 'strike' : 'rest') : sim.swing ?? 'rest'
     const walking = !sim.mon || sim.mon.state === 'enter' || (fighting && !cls.ranged && sim.moving) || (!fighting && sim.heroDX > 0)
@@ -1326,7 +1463,7 @@ function drawScene(card) {
     text(g, dots, HERO_X + 14, heroY - 9, '#ffffff')
     drawFx(g, sim)
   } else if (view === 'wait') {
-    if (sim.mon && sim.mon.state !== 'dying') drawMonster(g, sim.mon, sim.mon.x, heroY, { frozen: true })
+    if (sim.mon && sim.mon.state !== 'dying') drawFoe(g, sim.mon, sim.mon.x, heroY, { frozen: true })
     drawHero(g, hero, HERO_X, heroY, 'stand')
     const bob = Math.round(Math.sin(tick / 2) * 1.5)
     px(g, '#120e18', HERO_X + 4, heroY - 14 + bob, 9, 9)
@@ -1382,6 +1519,7 @@ function drawScene(card) {
       }
     }
   }
+  drawChest(g, hero, HERO_X + (view === 'battle' ? sim.heroDX : 8), heroY)
   if (view !== 'down') seasonFx(g, 0, VIEW.y, w, H - VIEW.y, hash(hero.id) % 997)
   if (view !== 'battle' && sim.mon && view !== 'wait') sim.mon = null
 }
@@ -1393,6 +1531,8 @@ const raidWidth = (n) => 104 + 20 * n
 const RAID_TOP = 14
 /** Frames between the alliance's shared attacks. */
 const RAID_BEAT = 14
+/** Where in the beat it pauses until someone makes another tool call. */
+const RAID_REST = 9
 const RAID_H = 54
 
 function raidOf(party) {
@@ -1417,7 +1557,9 @@ function bossFor(members) {
 function raidHit(r, dmg, crit, x, id) {
   const boss = r.boss
   if (!boss || boss.state !== 'fight') return
-  ;({ dmg, crit } = boost(id, dmg, crit))
+  const big = crit
+  ;({ dmg, crit } = boost(id, dmg, false))
+  crit ||= big
   boss.hp -= dmg
   boss.flash = 2
   boss.kx = 2
@@ -1437,13 +1579,15 @@ function stepRaid(r, members, commanders) {
   const boss = r.boss
   if (!boss) {
     if (--r.spawnIn <= 0) {
-      const type = bossFor(members)
+      const open = [...new Map(members.map((h) => [h.path ?? h.id, h.work?.open ?? 0])).values()].reduce((a, b) => a + b, 0)
+      const size = sizeFor(open)
+      const type = size === 2 && Math.random() < 0.4 ? 'dragon' : bossFor(members)
       const def = MONSTERS[type]
       const lvls = members.reduce((a, h) => a + levelOf(statOf(h.id).xp), 0)
       let hp = 0
       for (const _ of members) hp += rand(def.hp[0], def.hp[1]) * 2
-      hp += lvls
-      r.boss = { type, hp, max: hp, x: w + 4, state: 'enter', t: 0, flash: 0, kx: 0, lunge: 0, atkIn: rand(24, 36) }
+      hp = Math.round((hp + lvls) * (1 + size / 2))
+      r.boss = { type, size, hp, max: hp, x: w + 4, state: 'enter', t: 0, flash: 0, kx: 0, lunge: 0, atkIn: rand(2, 4) }
     }
     for (const m of r.members.values()) {
       m.dx = Math.max(0, m.dx - 6)
@@ -1472,11 +1616,11 @@ function stepRaid(r, members, commanders) {
         members.forEach((h, i) => {
           const st = statOf(h.id)
           const before = levelOf(st.xp)
-          const gold = rand(2, 4) + Math.floor(before / 2) + gearLv(h.id, 'pouch') + hallLv('vault')
+          const gold = rand(4, 8) + before + 5 * (boss.size ?? 0) + gearLv(h.id, 'pouch') + hallLv('vault')
           const spot = raidSpot(i, commanders)
           recordKill(h.id, boss.type, { boss: true, fx: r, x: spot.x, y: spot.y - 6 })
           st.kills++
-          st.xp += xpGain(h.id, share)
+          st.xp += xpGain(h.id, share * 2)
           st.gold += gold
           const { x, y } = raidSpot(i, commanders)
           r.nums.push({ text: `+${gold}G`, x: x - 1, y: y - 8, life: 18, color: '#ffd040' })
@@ -1489,9 +1633,14 @@ function stepRaid(r, members, commanders) {
         r.spawnIn = rand(14, 22)
       }
     } else {
-      // the whole alliance attacks on one beat: blades fall and arrows fly together
-      const phase = r.t % RAID_BEAT
-      let rank = 0
+      // the whole alliance attacks on one beat: blades fall and arrows fly together. Any member's
+      // tool call sets it off, so the busier the alliance, the faster it strikes; without calls
+      // everyone stands ready.
+      let n = 0
+      const targets = new Map(members.map((h, i) => [h.id, classOf(h).ranged ? 0 : Math.max(0, Math.round(boss.x - 10 - raidSpot(i, commanders).x - (n++ % 4) * 5))]))
+      const was = r.ph
+      const phase = advance(r, RAID_BEAT, RAID_REST, () => members.some((h) => simOf(h).charge > 0) && members.every((h) => r.members.get(h.id).dx >= targets.get(h.id) || classOf(h).ranged))
+      if (phase === 0 && was !== 0) for (const h of members) r.members.get(h.id).load = spend(simOf(h))
       members.forEach((h, i) => {
         const m = r.members.get(h.id)
         const cls = classOf(h)
@@ -1500,25 +1649,19 @@ function stepRaid(r, members, commanders) {
         m.phase = phase
         if (!cls.ranged) {
           // melee heroes line up in front of the boss and keep hitting it there
-          const target = Math.max(0, Math.round(boss.x - 10 - x - (rank++ % 4) * 5))
-          const ms = meleeStance(m.dx, target, phase, RAID_BEAT, cls.id === 'rogue' ? 7 : -1)
+          const ms = meleeStance(m.dx, targets.get(h.id), phase, RAID_BEAT, cls.id === 'rogue' ? 7 : -1)
           m.dx = ms.dx
           m.swing = ms.swing
           m.moving = ms.moving
-          if (ms.strike) {
-            const crit = Math.random() < 0.12
-            raidHit(r, rand(1, 2) * (crit ? 2 : 1), crit, x + ms.dx + 16, h.id)
-          }
+          const load = phase === 0 ? m.load : null
+          if (ms.strike) raidHit(r, load?.dmg ?? 1, load?.big, x + ms.dx + 16, h.id)
         } else m.dx = phase >= RAID_BEAT - 3 ? -1 : 0
         if (phase === 0 && cls.ranged) {
           if (cls.ranged === 'holy') r.fx.push({ pillar: true, x: boss.x + 10 + rand(-4, 4), life: 8, top: RAID_TOP, tier: gearLv(h.id, 'weapon') })
-          else r.proj.push({ from: h.id, tier: gearLv(h.id, 'weapon'), kind: cls.ranged, x: x + 15, y: y + (cls.ranged === 'fire' ? 0 : 9), vx: cls.ranged === 'fire' ? 3.5 : cls.ranged === 'arrow' ? 5 : 4 })
+          else r.proj.push({ ...m.load, from: h.id, tier: gearLv(h.id, 'weapon'), kind: cls.ranged, x: x + 15, y: y + (cls.ranged === 'fire' ? 0 : 9), vx: cls.ranged === 'fire' ? 3.5 : cls.ranged === 'arrow' ? 5 : 4 })
         }
-        if (cls.ranged === 'holy' && phase === 4) {
-          const crit = Math.random() < 0.15
-          raidHit(r, rand(1, 2) * (crit ? 2 : 1), crit, undefined, h.id)
-        }
-        if ((h.familiars ?? []).length && m.t % 20 === 7) r.proj.push({ kind: 'spark', x: x + 2, y: y - 4, vx: 4, color: FAMILIAR_COLORS[m.t % FAMILIAR_COLORS.length] })
+        if (cls.ranged === 'holy' && phase === 4) raidHit(r, m.load?.dmg ?? 1, m.load?.big, undefined, h.id)
+        if ((h.familiars ?? []).length && phase === 3) r.proj.push({ kind: 'spark', x: x + 2, y: y - 4, vx: 4, color: FAMILIAR_COLORS[m.t % FAMILIAR_COLORS.length] })
       })
       // the commanders's war cry lifts everyone now and then
       if (commanders.length && r.t % 48 === 0) {
@@ -1529,9 +1672,9 @@ function stepRaid(r, members, commanders) {
         })
       }
       // the boss answers with a shockwave along the ground
-      if (--boss.atkIn <= 0 && !r.wave) {
+      if (phase === RAID_REST && was !== undefined && was !== RAID_REST && --boss.atkIn <= 0 && !r.wave) {
         boss.lunge = 8
-        boss.atkIn = rand(30, 46)
+        boss.atkIn = rand(2, 4)
         r.wave = { x: boss.x - 2 }
       }
       if (boss.lunge > 0) boss.lunge--
@@ -1556,8 +1699,7 @@ function stepRaid(r, members, commanders) {
     p.x += p.vx
     if (r.boss && r.boss.state === 'fight' && p.x >= r.boss.x + 8) {
       p.done = true
-      const crit = p.kind !== 'spark' && Math.random() < 0.15
-      raidHit(r, p.kind === 'spark' ? 1 : rand(1, 2) * (crit ? 2 : 1), crit, p.x, p.kind === 'spark' ? undefined : p.from)
+      raidHit(r, p.dmg ?? 1, p.big, p.x, p.kind === 'spark' ? undefined : p.from)
       if (p.kind === 'fire') burst(r, p.x, p.y, ['#ff6a2a', '#ffd040'], 6)
     } else if (p.x > w) p.done = true
   }
@@ -1637,13 +1779,14 @@ function drawRaid(card) {
     const m = r.members.get(h.id) ?? { dx: 0, hit: 0, t: 0 }
     const { x, y } = raidSpot(i, commanders)
     const cls = classOf(h)
-    const phase = m.phase ?? 0
+    const phase = m.phase ?? RAID_REST
     const fighting = boss && boss.state === 'fight'
     const swing = r.victory ? 'up' : !fighting ? 'rest' : !cls.ranged ? m.swing ?? 'rest' : phase < 2 ? 'strike' : phase >= RAID_BEAT - 3 ? 'up' : 'rest'
     const running = !boss || boss.state === 'enter' || m.moving
     const pose = r.victory ? (tick % 8 < 4 ? 'cheer' : 'stand') : running ? (tick % 6 < 3 ? 'step' : 'stand') : 'stand'
     const jump = r.victory ? Math.max(0, Math.round(Math.sin((tick + i * 2) / 2) * 3)) : 0
     drawHero(g, h, x + m.dx - (m.hit > 0 ? 2 : 0), y - jump, pose, { weapon: swing, flash: m.hit > 1 ? '#ff8080' : null })
+    drawChest(g, h, x + m.dx, y)
     if (selected === h.id) px(g, '#ffd76a', x + 3, y + 17, 10, 1)
     spots.set(h.id, { x, y })
   }
@@ -1924,12 +2067,13 @@ let snapshot = null
 let selected = null
 let tick = 0
 
+const foeName = (mon, def) => `${mon?.size ? `${t(mon.size === 2 ? 'giant' : 'elite')} ` : ''}${L(def)}`
 function captionOf(hero, party, view, sim) {
   switch (view) {
     case 'battle': {
       const mon = MONSTERS[sim.mon?.type ?? monsterFor(hero)]
       const what = hero.toolInput ? base(hero.toolInput) : hero.tool ?? t('planning')
-      return t('hunting', L(mon), what)
+      return t('hunting', foeName(sim.mon, mon), what)
     }
     case 'guard': {
       const busy = party.heroes.filter((h) => h !== hero && ['working', 'waiting', 'blocked', 'monitoring'].includes(h.state)).length
@@ -1976,7 +2120,7 @@ function refreshRaidCaption(card) {
   const support = commanders.filter((c) => card.roles.get(c.id) === 'support').length
   const command = commanders.length - support
   card.nameEl.textContent = t('raidName', bands.size, members.length, command, support)
-  card.clsEl.textContent = r.victory ? t('bossDown') : t('raidHunting', L(boss))
+  card.clsEl.textContent = r.victory ? t('bossDown') : t('raidHunting', foeName(r.boss, boss))
   const people = [...commanders, ...members]
   const html = people
     .map((h) => {
@@ -2101,6 +2245,7 @@ function apply(snap) {
   const now = Date.now()
   const dt = lastApplyAt ? Math.min(now - lastApplyAt, 15000) : 0
   lastApplyAt = now
+  noteActivity(snap.parties.flatMap((p) => p.heroes), now)
   const seen = new Set()
   const frag = document.createDocumentFragment()
   let heroes = 0
@@ -2249,7 +2394,7 @@ function renderDetail() {
   const rows = [
     [t('rowClass'), `${hero.kind === 'bot' ? `${t('master')} · ` : ''}${clsName(hero)} Lv.${levelOf(st.xp)} (XP ${st.xp})${promoted(hero) ? '' : ` · ${t('promoAt', L(PROMOS[cls.id]), PROMO_LV)}`}`],
     titleOf(hero.id) && [t('rowTitle'), titleOf(hero.id)],
-    [t('rowToday'), t('today', fmtDur(dayOf(hero.id).work), dayOf(hero.id).kills, dayOf(hero.id).waits)],
+    [t('rowToday'), t('today', fmtDur(dayOf(hero.id).work), dayOf(hero.id).kills, dayOf(hero.id).waits, dayOf(hero.id).lines ?? 0, dayOf(hero.id).commits ?? 0)],
     [t('rowParty'), `${party.name} ${party.bot ? t('expedition') : t('party')}`],
     hero.where && [t('rowWhere'), hero.where],
     [t('rowState'), t('states')[hero.state] ?? hero.state],
@@ -2383,9 +2528,35 @@ setInterval(() => {
 }, 1000 / FPS)
 
 /** For screenshots and demos without Orca: `?demo` in the URL fills the guild with made-up heroes. */
+const DEMO_CALLS = [
+  ['Edit', 'src/panel.js'], ['Edit', 'src/login.ts'], ['Write', 'src/session.ts'], ['Edit', 'README.md'], ['Edit', 'package.json'],
+  ['Bash', 'npm test'], ['Bash', 'npm run build'], ['Bash', 'git status'], ['Bash', 'node seed.js'],
+  ['Read', 'src/worker.ts'], ['Grep', 'onLogin'], ['WebFetch', 'https://example.com/docs'], ['mcp__linear__get_issue', 'WEB-160'], ['Agent', 'review the change']
+]
+/** Plays three seconds of made-up work: tool calls, lines written, now and then a commit. */
+function demoTurn(snap) {
+  for (const p of snap.parties) for (const h of p.heroes) {
+    if (h.state !== 'working' || Math.random() < 0.25) continue
+    ;[h.tool, h.toolInput] = DEMO_CALLS[rand(0, DEMO_CALLS.length - 1)]
+    h.call = `${h.name}${Math.random()}`
+    const work = { ...h.work }
+    if (/Edit|Write/.test(h.tool)) {
+      const lines = rand(3, 90)
+      work.open += lines
+      work.lines += lines
+    } else if (h.toolInput === 'git status' && work.open > 60) {
+      work.open = 0
+      work.commits++
+      work.commit = `c${work.commits}`
+    }
+    h.work = work
+  }
+  return snap
+}
 function demo() {
   const h = (name, state, tool = null, extra = {}) => ({
     id: `demo:${name}`, kind: 'agent', name, where: 'feature/demo', state, tool, toolInput: tool ? 'src/panel.js' : null,
+    call: tool && `${name}0`, path: tool && `/demo/${name}`, work: tool ? { open: { 'API-42': 180, 'Search fix': 40 }[name] ?? 0, lines: 200, commits: 0, commit: null } : null,
     task: 'Fix the login bug', said: 'Done: the login bug is fixed.', ask: null, familiars: [], paneKey: null, environment: null, ...extra
   })
   return {
@@ -2413,6 +2584,7 @@ if (new URLSearchParams(location.search).has('demo') || typeof orca === 'undefin
   // mark one as just finished so its victory shows
   const s = sims.get('demo:Done task')
   if (s) s.doneAt = Date.now()
+  setInterval(() => apply(demoTurn(snap)), POLL_MS)
 } else {
   poll()
 }

@@ -5,13 +5,15 @@
 ![Dungeon Guild](docs/screenshot-1.png)
 
 Your Orca bots and agents become pixel RPG heroes: while they work, they fight orcs, skeletons and slimes.
-It reads agent status the same way as [Office Tycoon for Orca](https://github.com/palulabs/orca-tycoon), through `orca worktree ps --json`.
+The fight follows the real work: every tool call is an attack, and the lines an agent writes are its force.
+
+Works on macOS, Windows and Linux.
 
 ## Who does what
 
 - **Bots are guild masters (♛)**: each bot leads an expedition, and the agents in the workspaces it created are its party. Agents in ordinary repositories are grouped into a party named after the repository.
 - **Classes** are handed out as each agent or bot opens, picking whichever class the guild has fewest of, so five heroes are one of each: knight (sword and shield), mage (fireball), archer (arrows), rogue (fast combos) and cleric (pillar of light). A hero keeps its class. Knights and rogues run up to the monster once and keep striking it in person.
-- **The monster depends on the tool in use**: Edit/Write → orc, Bash → skeleton, Read/Grep → slime, Web → bat, Task → goblin.
+- **The monster depends on the work at hand**: see [Monsters](#monsters).
 - **Alliance**: when two or more heroes are working at the same time, whatever their party, they merge into one alliance at the top and fight a double-size boss. The whole alliance attacks on one beat: blades fall and arrows fly together. Bots watching their party stand behind as commanders with banners.
 - **Handoff allies**: when an agent picked up work handed off from another session (`From: ORCA_SESSION_ID:… (handoff)`), the other side joins the alliance as support while one of them fights, and a dashed line links them overhead. The link is remembered for 24 hours after it was last seen.
 - **Subagents are familiars**: they float beside their hero and shoot sparks.
@@ -29,6 +31,35 @@ It reads agent status the same way as [Office Tycoon for Orca](https://github.co
 The panel speaks English and Korean: it follows Orca's UI language, and the **한국어 / EN** button in the header switches it (remembered per panel).
 
 Click a card to see its details and an **Open in Orca** button. Kills, gold and XP are kept in the panel's localStorage.
+
+## Real work, real damage
+
+- **One tool call, one attack.** A busy agent strikes fast; while it thinks or waits on a long command, its hero stands ready in front of the monster. In an alliance any member's call sets off an attack by everyone together. The panel looks every 3 seconds, so calls shorter than that, or the same call twice in a row, can be missed.
+- **Changed lines add damage.** Lines written since the last attack go into the next one: 10 lines +4, 100 lines +7, 1,000 lines +10.
+- **Uncommitted work grows the monster.** From 150 lines an elite with a red glow appears, from 500 a giant, sometimes a dragon.
+- **A commit opens a treasure chest**: 10G, plus up to 40G for the size of the change. Pulls, checkouts and amends do not count.
+
+Git numbers come from the worktree folder on this machine and are read-only; nothing leaves your computer. Agents on SSH targets, and folders without git, fight by tool calls alone. Heroes that share a folder share its lines.
+
+## Monsters
+
+| Work | Monster |
+| --- | --- |
+| Editing code | Orc |
+| Writing a new file | Golem |
+| Editing docs (`.md`, `.txt`…) | Mushroom |
+| Editing config (`.json`, `.yaml`…) | Beetle |
+| Running tests, lint, type checks | Mimic |
+| Building, installing | Treant |
+| `git`, `gh` | Wolf |
+| Other shell commands | Skeleton |
+| Reading files | Slime |
+| Searching | Spider |
+| Web | Bat |
+| MCP tools | Watcher |
+| Subagents | Goblin |
+| Thinking, anything else | Ghost |
+| 500+ uncommitted lines | Dragon, or a giant of any kind |
 
 ## Shop
 
@@ -54,10 +85,10 @@ Gear also shows on screen:
 
 ## Growth and records
 
-- **Today**: each hero's detail shows how long it worked today, what it slew and how often it waited for you.
+- **Today**: each hero's detail shows how long it worked today, the lines it changed, its commits, what it slew and how often it waited for you.
 - **Class promotion** at level 10: knight → paladin (halo), mage → archmage (rune circle), archer → ranger (hawk on the shoulder), rogue → assassin (shadow), cleric → high priest (wings of light). Promoted heroes show a ★ before the class.
 - **Titles** from the record, shown next to the name: Rookie, *monster* slayer, Alliance champion, Veteran, Boss hunter, Collector, Dragon-seer, Legend.
-- **Rare drops**: monsters sometimes leave a rare item (4%, bosses 20%), each kind of monster its own, and very rarely a dragon scale. RARE! shows when one drops.
+- **Rare drops**: monsters sometimes leave a rare item (4%, bosses 20%), each kind of monster its own, and very rarely a dragon scale from any of them. RARE! shows when one drops.
 
 ## Guild hall
 
@@ -83,6 +114,8 @@ orca plugin validate .
 orca plugin dev load .            # then run again with the printed --approve
 orca plugin open local.dungeon-guild --panel guild
 ```
+
+Tests: `node --experimental-strip-types --test src/worker.test.ts` (Node 22 or later).
 
 To watch the animation without Orca, serve `src/` with any static server and open `panel.html?demo`.
 
